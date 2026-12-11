@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="512" height="512" role="img" aria-label="pytest-bench-action">
+  <title>pytest-bench-action</title>
+  <rect x="4" y="4" width="30" height="30" rx="5" fill="#0A0A0C"/>
+  <rect x="1" y="1" width="30" height="30" rx="5" fill="#F2F2EE" stroke="#0A0A0C" stroke-width="2"/>
+  <g transform="translate(1 1) scale(0.9375)" fill="#0A0A0C">
+    <rect x="25" y="4.5" width="2.5" height="2.5" rx="0.5"/>
+    <rect x="8" y="15" width="4.5" height="7" rx="1"/><rect x="13.75" y="8.5" width="4.5" height="13.5" rx="1"/><rect x="19.5" y="12" width="4.5" height="10" rx="1"/><rect x="6.5" y="23.5" width="19" height="2.75" rx="0.75"/>
+  </g>
+</svg>

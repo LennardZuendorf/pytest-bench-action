@@ -3,8 +3,8 @@ description: Regression-gate pytest-benchmark with per-branch baselines, PR comp
 author: lennardzuendorf
 
 branding:
-  icon: zap
-  color: orange
+  icon: bar-chart-2
+  color: yellow
 
 inputs:
   python-version:
