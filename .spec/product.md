@@ -116,7 +116,7 @@ A release is ready when ALL of the following are true.
 - [x] `CHANGELOG.md` — v1 feature set documented
 
 ### Release Infrastructure
-- [x] `branding:` block added to `action.yml` (`icon: activity`, `color: purple`) — required for Marketplace listing (2026-06-11)
+- [x] `branding:` block added to `action.yml` (`icon: bar-chart-2`, `color: yellow`) — required for Marketplace listing (2026-06-11)
 - [x] Release automation: `.github/workflows/release.yml` (test-gated tags + draft Release from CHANGELOG) and `docs/RELEASING.md` runbook (2026-06-11)
 - [ ] `v1.0.0` git tag + `v1` floating tag — **one workflow run** after PR #3 merges (Actions → Release → `version: v1.0.0`)
 - [ ] GitHub Release published; "Publish this Action to the GitHub Marketplace" ticked; category CI / Testing — **manual by design** (requires 2FA + Marketplace Developer Agreement, see RELEASING.md)

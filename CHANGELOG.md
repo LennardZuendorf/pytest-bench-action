@@ -19,7 +19,7 @@ First public release.
 - Final fail-on-regression step: the job fails *after* the PR comment and artifact are published, and is bypassed when the regression is overridden by the label
 - Outputs: `regression-detected`, `baseline-updated`, `node`, `comparison-skipped`, `regression-overridden`
 - Benchmark results uploaded as workflow artifact (30-day retention)
-- Marketplace `branding` (icon `activity`, colour `purple`)
+- Marketplace `branding` (icon `bar-chart-2`, colour `yellow`) and brand icon assets in `docs/assets/` (`icon.svg`, `icon-light.svg`, `glyph.svg`, `icon.png`)
 - Test suite for both helper scripts (`python -m pytest tests/`)
 - Reference workflow in `docs/example-workflow.yml`
 - **Self-test / dogfood harness:** a real `pytest-benchmark` suite (`bench/`),
