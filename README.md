@@ -1,9 +1,6 @@
 # pytest-bench-action
 
-<picture align="right">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/icon-light.svg" />
-  <img src="docs/assets/icon.svg" alt="pytest Benchmark Baseline Check icon" width="96" align="right" />
-</picture>
+<img src="docs/assets/icon.svg" alt="pytest Benchmark Baseline Check icon" width="96" align="right" />
 
 A reusable GitHub Action that runs `pytest-benchmark`, manages per-branch baselines committed to your repository, compares results against those baselines, and posts a formatted summary comment on every PR.
 
