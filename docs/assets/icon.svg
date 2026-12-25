@@ -1,9 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="512" height="512" role="img" aria-label="pytest-bench-action">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 32 32" width="512" height="512" role="img" aria-label="pytest-bench-action">
   <title>pytest-bench-action</title>
-  <rect x="4" y="4" width="30" height="30" rx="5" fill="#FFC53D"/>
-  <rect x="1" y="1" width="30" height="30" rx="5" fill="#0A0A0C" stroke="#FFC53D" stroke-width="2"/>
-  <g transform="translate(1 1) scale(0.9375)" fill="#FFC53D">
-    <rect x="25" y="4.5" width="2.5" height="2.5" rx="0.5"/>
-    <rect x="8" y="15" width="4.5" height="7" rx="1"/><rect x="13.75" y="8.5" width="4.5" height="13.5" rx="1"/><rect x="19.5" y="12" width="4.5" height="10" rx="1"/><rect x="6.5" y="23.5" width="19" height="2.75" rx="0.75"/>
-  </g>
+  <defs>
+    <path id="tile" d="M32 16C32 23.75 32.246 27.996 30.121 30.121C27.996 32.246 23.75 32 16 32C8.25 32 4.004 32.246 1.879 30.121C-0.246 27.996 0 23.75 0 16C0 8.25 -0.246 4.004 1.879 1.879C4.004 -0.246 8.25 0 16 0C23.75 0 27.996 -0.246 30.121 1.879C32.246 4.004 32 8.25 32 16Z"/>
+    <clipPath id="clip"><use xlink:href="#tile"/></clipPath>
+    <g id="glyph"><rect x="8" y="15" width="4.5" height="7" rx="1"/><rect x="13.75" y="8.5" width="4.5" height="13.5" rx="1"/><rect x="19.5" y="12" width="4.5" height="10" rx="1"/><rect x="6.5" y="23.5" width="19" height="2.75" rx="0.75"/></g>
+  </defs>
+  <use xlink:href="#tile" fill="#0A0A0C" stroke="#3A3A42" stroke-width="0.4" clip-path="url(#clip)"/>
+  <use xlink:href="#glyph" fill="#A87A0C" transform="translate(0.78 0.78)"/>
+  <use xlink:href="#glyph" fill="#FFC53D"/>
+  <rect x="24.5" y="4.5" width="3" height="3" rx="0.5" fill="#FFC53D"/>
 </svg>

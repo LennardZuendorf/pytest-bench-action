@@ -3,6 +3,16 @@
 All notable changes to pytest-bench-action are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- New brand icon (`docs/assets/icon.svg`, `icon.png`): dark squircle tile with a hard shadow on the bars
+
+### Removed
+
+- Unused icon variants `docs/assets/icon-light.svg` and `docs/assets/glyph.svg`
+
 ## [1.0.0] — 2026-07-12
 
 First public release.
