@@ -19,10 +19,11 @@ updated: 2026-12-26
 
 ```
 pytest-bench-action/
-├── action.yml                  # Composite action — 20 steps, all orchestration lives here
+├── action.yml                  # Composite action: inputs, step wiring, `baseline` mode
 ├── scripts/
 │   ├── benchmark_baseline.py   # save | load | list commands (stdlib only)
 │   ├── benchmark_compare.py    # compare-json command (stdlib only)
+│   ├── benchmark_ab.py         # `compare: base` orchestration (stdlib only)
 │   ├── changes.py              # change detection + CI gate (stdlib only)
 │   └── selftest.sh             # local end-to-end harness (mirrors action.yml pipeline)
 ├── bench/
@@ -30,9 +31,9 @@ pytest-bench-action/
 ├── tests/
 │   ├── conftest.py             # subprocess/json helpers
 │   ├── fixtures/               # hand-written + captured real pytest-benchmark output
-│   └── test_*.py               # 49 unit tests incl. real-output validation
+│   └── test_*.py               # unit tests incl. real output and real git repositories
 ├── .github/workflows/
-│   ├── ci.yml                  # changes → lint/test/e2e/bench → ci
+│   ├── ci.yml                  # changes → lint/test/e2e/bench/bench-baseline → ci
 │   └── release.yml             # manual: gate checks → tags → draft Release
 ├── docs/
 │   ├── example-workflow.yml    # caller reference workflow
@@ -82,10 +83,35 @@ pytest-bench-action/
 - **Baseline auto-commit:** Only on `push` events AND when `should_update == 'true'`. Message always ends with `[skip ci]`.
 - **Threshold map:** JSON string input mapping test-name substrings to max-seconds. First match wins. Default 1.0s fallback. Evaluated in PR comment step only.
 
+## `compare: base`
+
+`scripts/benchmark_ab.py` does everything that needs no GitHub API call; the steps after it
+post the comment, upload the raw results and fail the job, in that order.
+
+- **Commits.** `pull_request_target` is refused: it checks out the target branch. `github.sha` is checked out with depth 2. On a PR it must be the merge of the
+  event's head; its first parent is the base. `base-ref` replaces the base.
+- **Measuring.** Each side gets a worktree and a venv under `$RUNNER_TEMP`. Base runs
+  completely, then head. Commands reach bash through environment variables. Python
+  environments from before the action are dropped from `PATH` and `GITHUB_WORKSPACE` is the
+  side's worktree: otherwise both sides could measure head and always pass. GitHub's output,
+  env, path and summary files are scratch files for these commands.
+- **Confirming a slowdown.** If the first comparison finds a slower benchmark, only the run
+  command runs again, base then head. Each benchmark keeps its faster measurement per side,
+  which is also what is saved. A removed benchmark needs no second run. A second run that
+  fails or differs in its benchmarks is invalid.
+- **Verdict.** Keyed by `fullname`, on `stats.min`. Exit codes 0 pass, 1 regression, 3 invalid.
+  A crash leaves `verdict` empty, which the last step fails even with the label.
+- **Saved results.** `<baselines-dir>/<target branch>/<machine_key slug>.json`. Drift is shown
+  against the file in the base commit. Whether to save is decided against the file in the PR
+  head, so an unchanged run commits nothing. Saved only on a pass or a waived regression.
+- **Commit.** Built with a temporary index on top of the tested head, so it holds one file.
+  Pushed without force; a failure is a warning. If an earlier attempt of the same run already
+  pushed one, `baseline-commit` names it, so a re-run can correct the status on it.
+
 ## CI
 
 `ci.yml` runs on PRs (drafts skipped) and on `main`, with the same structure as
-the `indexed` repo. Each job but `bench` is also a Task command.
+the `indexed` repo. Each job but the two benchmark jobs is also a Task command.
 
 | Job | Runs |
 |-----|------|
@@ -93,16 +119,19 @@ the `indexed` repo. Each job but `bench` is also a Task command.
 | `lint` | ruff, ty, actionlint |
 | `test` | unit tests, coverage ≥85% |
 | `e2e` | `scripts/selftest.sh` |
-| `bench` | the action on itself (`uses: ./`), PR and manual only |
+| `bench` | the action on itself (`uses: ./`, `compare: base`), PR and manual only |
+| `bench-baseline` | the same in `baseline` mode with a read-only token, PR and manual only |
 | `ci` | `scripts/changes.py gate`: the one check to require |
 
 - **Rules name what may be skipped.** A path without a rule, or a failed
   comparison, runs everything. A new top-level folder needs a rule and a case in
   `tests/test_changes.py`.
-- **Baseline commits skip CI.** `bench` may push a `[skip ci]` baseline commit,
-  which would leave a required `ci` check pending forever. The `ci` job therefore
-  reports its own result on that commit, but only if the commit is the branch tip
-  and changes nothing except baselines since the tested commit.
+- **Baseline commits skip CI.** `bench` may push a `[skip ci]` commit with saved
+  results, which would leave a required `ci` check pending forever. The `ci` job
+  therefore reports its own result on the action's `baseline-commit` output.
+- **Only `bench` commits.** `bench-baseline` cannot push, so
+  `.benchmarks/baselines/main.json` no longer updates itself. After removing a
+  benchmark from `bench/`, remove it there too, or that job reports it as missing.
 
 ## Risks & Mitigations
 
@@ -128,4 +157,5 @@ truth**. Where each concern lives:
 | Baseline save/load/list, JSON format, branch sanitization | `scripts/benchmark_baseline.py` |
 | Comparison algorithm, node check, exit-code contract | `scripts/benchmark_compare.py` |
 | End-to-end dogfood harness | `scripts/selftest.sh`, `bench/`, `.github/workflows/ci.yml` |
+| Same-job comparison, saved results per CPU, report | `scripts/benchmark_ab.py` |
 | Unit + real-output + action-wiring tests | `tests/` |

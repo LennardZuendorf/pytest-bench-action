@@ -28,6 +28,7 @@ jobs:
       test: ${{ steps.detect.outputs.test }}
       e2e: ${{ steps.detect.outputs.e2e }}
       bench: ${{ steps.detect.outputs.bench }}
+      bench-baseline: ${{ steps.detect.outputs.bench-baseline }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,8 +106,8 @@ jobs:
         run: uv run task e2e
 
   bench:
-    # Runs the action on its own sample suite. It may push a baseline commit to
-    # the PR branch. Hosted runners vary, so this proves the wiring, not the numbers.
+    # Runs the action on its own sample suite. It may push a commit with saved
+    # results to the PR branch.
     needs: changes
     if: needs.changes.outputs.bench == 'true'
     runs-on: ubuntu-latest
@@ -115,14 +116,15 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      baseline_sha: ${{ steps.baseline.outputs.sha }}
+      baseline_sha: ${{ steps.bench.outputs.baseline-commit }}
     steps:
       # `uses: ./` needs action.yml on disk; the action then checks out again.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Benchmark and compare
+      - name: Compare with the base in this job
+        id: bench
         uses: ./
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -133,20 +135,44 @@ jobs:
             --benchmark-only
             --benchmark-json=benchmark-results.json
             -q
+          compare: base
           cross-branch-tolerance: 50
           update-tolerance: 10
+
+  bench-baseline:
+    # Keeps the default mode covered. The token is read-only, so its baseline push
+    # fails with a warning by design; only `bench` may commit to the PR branch.
+    needs: changes
+    if: needs.changes.outputs.bench-baseline == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # `uses: ./` needs action.yml on disk; the action then checks out again.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare with the stored baseline
+        uses: ./
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          python-version: "3.14"
+          setup-command: python -m pip install --upgrade pip pytest pytest-benchmark
+          benchmark-run-command: >
+            pytest bench/
+            --benchmark-only
+            --benchmark-json=benchmark-results.json
+            -q
+          # Hosted timings vary too much to judge; this job only proves the wiring.
+          cross-branch-tolerance: 1000000
+          update-tolerance: 10
           threshold-map: '{"sum_range": 0.5, "sort_list": 0.5, "str_join": 0.5}'
-      - name: Find the pushed baseline commit
-        id: baseline
-        # The action pushes before it fails on a regression.
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          TESTED: ${{ github.event.pull_request.head.sha }}
-          BRANCH: ${{ github.head_ref }}
-        run: python3 scripts/changes.py baseline --tested "$TESTED" --branch "$BRANCH"
 
   ci:
-    needs: [changes, lint, test, e2e, bench]
+    needs: [changes, lint, test, e2e, bench, bench-baseline]
     if: >-
       always()
       && (github.event_name != 'pull_request' || github.event.pull_request.draft != true)
@@ -165,7 +191,7 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: python3 scripts/changes.py gate
-      - name: Report the same result on the baseline commit
+      - name: Report the same result on the saved-results commit
         # That commit skips CI, so without this the required check never reports.
         if: ${{ !cancelled() && needs.bench.outputs.baseline_sha != '' }}
         env:
@@ -175,5 +201,5 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
             -f state="$STATE" -f context=ci \
-            -f description="Baseline update only; result of the commit it was measured on" \
+            -f description="Saved benchmark results only; result of the commit they were measured on" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

@@ -8,11 +8,11 @@
 [![ci](https://img.shields.io/github/actions/workflow/status/LennardZuendorf/pytest-bench-action/ci.yml?branch=main&label=ci&labelColor=2A2A30)](https://github.com/LennardZuendorf/pytest-bench-action/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-5C5C66?labelColor=2A2A30)](LICENSE)
 
-[Usage](#usage) · [Inputs](#inputs) · [Outputs](#outputs) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
+[Usage](#usage) · [Compare modes](#compare-modes) · [Inputs](#inputs) · [Outputs](#outputs) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
 
 A GitHub Action that runs your [pytest-benchmark](https://pytest-benchmark.readthedocs.io/)
-suite, compares the results with a baseline stored in your repository and posts a table on the
-pull request. There is no server or account to set up: baselines are JSON files that change
+suite, compares the results with a baseline stored in your repository or with the pull request's
+base, and posts a table on the pull request. There is no server or account to set up: baselines are JSON files that change
 through normal pull requests.
 
 ## Usage
@@ -59,6 +59,105 @@ and comparisons start once that pull request is merged.
 [docs/example-workflow.yml](docs/example-workflow.yml) shows every option and how to read the
 outputs in a later step.
 
+## Compare modes
+
+`compare` sets what a pull request is judged against.
+
+| Mode | Compares with | Use it when |
+| --- | --- | --- |
+| `baseline` (default) | Results saved by an earlier run | You have a self-hosted runner with fixed hardware, or running the suite twice takes too long |
+| `base` | The pull request's base, measured in the same job | You use GitHub-hosted runners. Their CPU model changes between runs, and so do the timings |
+
+```yaml
+      - uses: lennardzuendorf/pytest-bench-action@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          compare: base
+          setup-command: pip install -e ".[dev]"
+          benchmark-run-command: >
+            pytest tests/benchmarks
+            --benchmark-only
+            --benchmark-json=benchmark-results.json
+```
+
+In `base` mode the action:
+
+1. Checks out the base and the merged result into two folders, each with its own virtual environment.
+   It runs your three commands in the first, then in the second.
+2. Compares the fastest round of each benchmark. Slower by more than `cross-branch-tolerance`, or
+   removed, is a regression. A new benchmark passes. A slowdown is confirmed first: the run command runs
+   once more on both sides, and the fastest round of both measurements counts.
+3. Reports the result as `verdict`:
+   - `pass`: the job passes.
+   - `regression`: the job fails.
+   - `invalid`: the job fails, because the two sides could not be compared fairly. Causes are a failed
+     command, different hardware or Python versions, fewer than `min-rounds` rounds, or changed test
+     data in `data-path`. The report names the cause.
+4. Saves the results to the pull request branch, one file per target branch and CPU model
+   (`.benchmarks/baselines/main/<cpu>.json`). Later runs on the same CPU model show the change since
+   then. This is information only and never decides the result.
+
+Things to know:
+
+- **The label waives both failures.** A pull request with `override-label` passes on `regression` and
+  on `invalid`. You need it to merge changed test data, or the first pull request that adds
+  benchmarks, because its base has none. Invalid results are never saved.
+- **Install everything in `setup-command`.** Python environments made before the action are hidden from
+  your commands, because they hold the pull request's code for both sides. Use relative paths and no
+  literal `${{ github.workspace }}`; `$GITHUB_WORKSPACE` points at the side being measured.
+- **`uv sync` with `uv run` works**: each folder gets its own `.venv`. Avoid `uv pip install --system`. It
+  bypasses the side's environment and installs both sides into the same Python.
+- **Commands run in separate shells.** A `PATH` change in the setup command, also one through
+  `$GITHUB_PATH`, does not reach the run command.
+- **Use the `pull_request` trigger.** The action stops on `pull_request_target`, which would test the
+  target branch.
+- **`base-ref` compares with any branch, tag or full commit SHA**, for example the last release in a
+  weekly run. Only pull requests save results.
+- **Two open pull requests can change the same results file.** GitHub starts no `pull_request` runs while
+  a pull request has a merge conflict, so resolve it first. Take the target branch's file; the next run
+  updates it if needed.
+
+### Required checks and the results commit
+
+The commit with the saved results is marked `[skip ci]`, so no workflow runs on it. A required check
+would stay pending there. The `baseline-commit` output holds its SHA, so you can report the check
+yourself. The commit sits directly on the tested commit and changes only files in `baselines-dir`.
+
+```yaml
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      baseline_sha: ${{ steps.bench.outputs.baseline-commit }}
+    steps:
+      - id: bench
+        uses: lennardzuendorf/pytest-bench-action@v1
+        with:
+          compare: base
+          # ... the other inputs, as above
+
+  ci: # the required check
+    needs: [benchmark]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - id: gate
+        env:
+          PASSED: ${{ needs.benchmark.result == 'success' }}
+        run: test "$PASSED" = true
+      - if: ${{ !cancelled() && needs.benchmark.outputs.baseline_sha != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.benchmark.outputs.baseline_sha }}
+          STATE: ${{ steps.gate.outcome == 'success' && 'success' || 'failure' }}
+        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context=ci
+```
+
 ## Inputs
 
 | Input | Required | Default | Description |
@@ -68,13 +167,17 @@ outputs in a later step.
 | `setup-command` | No | `""` | Shell command that installs dependencies |
 | `pre-benchmark-command` | No | `""` | Warm-up command, run after the setup command |
 | `python-version` | No | `"3.14"` | Python version to set up |
+| `compare` | No | `baseline` | `baseline` or `base`. See [Compare modes](#compare-modes) |
 | `benchmark-results-file` | No | `benchmark-results.json` | Path of the JSON file that the run command writes |
 | `cross-branch-tolerance` | No | `20` | Slowdown in percent that is allowed before the job fails |
 | `update-tolerance` | No | `5` | Change in percent, slower or faster, after which the baseline is updated. New and removed benchmarks always update it |
 | `baselines-dir` | No | `.benchmarks/baselines` | Folder in your repository that holds the baselines |
-| `threshold-map` | No | `""` | JSON map from part of a test name to a limit in seconds, for example `{"search": 5.0}`. Shown as pass or fail in the comment; it does not fail the job. Tests without a match use 1 second |
-| `enforce-same-node` | No | `"false"` | `"true"` fails the job when the hardware differs from the baseline's, `"false"` skips that comparison. See [Runner hardware](#runner-hardware) |
+| `threshold-map` | No | `""` | JSON map from part of a test name to a limit in seconds, for example `{"search": 5.0}`. Shown as pass or fail in the comment; it does not fail the job. Tests without a match use 1 second. `baseline` mode only |
+| `enforce-same-node` | No | `"false"` | `"true"` fails the job when the hardware differs from the baseline's, `"false"` skips that comparison. `baseline` mode only. See [Runner hardware](#runner-hardware) |
 | `override-label` | No | `benchmark-override` | Label that lets one pull request through despite a regression. See [Accept a known regression](#accept-a-known-regression) |
+| `base-ref` | No | `""` | Branch, tag or full commit SHA to measure against. By default the first parent of the tested commit, which on a pull request is its base. `base` mode only |
+| `min-rounds` | No | `3` | Fewest rounds a benchmark needs for a valid result. `base` mode only |
+| `data-path` | No | `""` | Folder in your repository with benchmark test data. If it differs between the two sides, the result is `invalid`. `base` mode only |
 
 ## Outputs
 
@@ -83,10 +186,14 @@ outputs in a later step.
 | `regression-detected` | `"true"` if a benchmark exceeded the tolerance or is missing |
 | `regression-overridden` | `"true"` if a regression was waived by the label |
 | `comparison-skipped` | `"true"` if a comparison was skipped because the hardware differs |
-| `baseline-updated` | `"true"` if the run produced a new baseline for the pull request branch |
+| `baseline-updated` | `"true"` if the run produced a new baseline for the pull request branch. In `base` mode, only if it was pushed |
 | `node` | Host name of the runner, from the benchmark results |
+| `verdict` | `pass`, `regression` or `invalid`. Empty in `baseline` mode |
+| `baseline-commit` | SHA of the pushed commit with the saved results, or empty. `base` mode only |
 
 ## How it works
+
+This describes the default `baseline` mode. [Compare modes](#compare-modes) describes `base`.
 
 1. Load the baseline of the target branch, and the one from the previous commit if there is one.
 2. Run your benchmark command.
@@ -112,7 +219,8 @@ host name for every job, but two runs on the same CPU model still compare.
 GitHub's hosted runners use several CPU models, so some runs skip the comparison with a warning.
 Shared machines also add noise, which `cross-branch-tolerance` has to absorb. For the most
 reliable numbers, use a self-hosted runner and set `enforce-same-node: "true"`, so that a
-different machine fails the job.
+different machine fails the job. On hosted runners, [`compare: base`](#compare-modes) avoids the
+problem by measuring both sides on one machine.
 
 ### Accept a known regression
 
@@ -139,6 +247,7 @@ This does not help when the last commit on the branch is the action's own baseli
 | "No baseline found" | Expected on the first pull request. Merge it, and later ones are compared |
 | "Comparison skipped" | The run used a different CPU than the baseline. See [Runner hardware](#runner-hardware) |
 | "Performance regression detected" | A benchmark exceeded `cross-branch-tolerance` or is missing. The comment has the full table. If it is intended, [use the label](#accept-a-known-regression) instead of raising the tolerance for everyone |
+| "invalid" | `base` mode could not compare the two sides. The report names the cause. See [Compare modes](#compare-modes) |
 | Python version not available | Set `python-version` to one that your runner image has |
 | Baseline commits start other CI systems | The commit message ends with `[skip ci]`. If your CI ignores that, exclude commits that start with `chore(benchmark):` |
 
@@ -148,6 +257,8 @@ This does not help when the last commit on the branch is the action's own baseli
   Update it from a branch in your own repository.
 - **Any base branch works.** The comparison uses the branch that the pull request targets, and each
   target branch has its own baseline file.
+- **In `base` mode a fork pull request gets its report in the job summary**, because GitHub gives it a
+  read-only token that cannot post a comment.
 - **Baselines hold the latest results only.** There is no history or trend over time.
 - **Tested on `ubuntu-latest`.** macOS and Windows runners are untested.
 

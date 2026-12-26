@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Decide which checks a change needs, and whether the CI run passed.
 
-Each part is a CI job; all but ``bench`` are also Task commands of the same name.
+Each part is a CI job; all but the benchmarks are also Task commands of the same name.
 
 ``detect`` writes the parts to ``$GITHUB_OUTPUT``; ``gate`` judges the job
-results in ``$NEEDS``; ``baseline`` finds a pushed baseline commit; ``check``
-runs the parts locally through Task.
+results in ``$NEEDS``; ``check`` runs the parts locally through Task.
 The rules say what may be skipped: a path no rule names runs everything.
 """
 
@@ -18,10 +17,10 @@ import subprocess
 import sys
 from fnmatch import fnmatchcase
 
-PARTS = ("lint", "test", "e2e", "bench")
+PARTS = ("lint", "test", "e2e", "bench", "bench-baseline")
 EVERYTHING = frozenset(PARTS)
-# Needs a GitHub runner: it runs the action itself.
-CI_ONLY = frozenset({"bench"})
+# These run the action itself, which needs a GitHub runner.
+CI_ONLY = frozenset({"bench", "bench-baseline"})
 
 # First match wins. `*` also matches "/".
 RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
@@ -47,8 +46,8 @@ RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     ((".github/workflows/release.yml", "ruff.toml", "ty.toml"), frozenset({"lint"})),
     (("tests/*",), frozenset({"lint", "test"})),
     (("scripts/selftest.sh",), frozenset({"e2e"})),
-    (("bench/*",), frozenset({"lint", "e2e", "bench"})),
-    (("action.yml",), frozenset({"test", "bench"})),
+    (("bench/*",), frozenset({"lint", "e2e"}) | CI_ONLY),
+    (("action.yml",), frozenset({"test"}) | CI_ONLY),
 )
 
 
@@ -97,8 +96,8 @@ def detect(event: str, base: str | None) -> set[str]:
     selected = set(EVERYTHING)
     if base and base.strip("0"):
         selected = _select_since(base, worktree=False)
-    # Baselines are compared and updated on PRs only.
-    return selected - {"bench"} if event == "push" else selected
+    # Benchmarks judge pull requests; main has nothing to compare with.
+    return selected - CI_ONLY if event == "push" else selected
 
 
 def gate(needs: dict) -> list[str]:
@@ -116,21 +115,6 @@ def gate(needs: dict) -> list[str]:
             continue
         failures.append(f"{part}: {result}")
     return failures
-
-
-def pushed_baseline(tested: str, branch: str) -> str | None:
-    """The branch tip, if it is HEAD and adds only baselines to ``tested``."""
-    head = _git("rev-parse", "HEAD").strip()
-    remote = _git("ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0]
-    if head == tested or head != remote:
-        return None
-    # The action's shallow checkout may not hold the tested commit.
-    _git("fetch", "--quiet", "--depth=1", "origin", tested)
-    paths = changed_paths(tested, worktree=False)
-    only_baselines = paths and all(
-        fnmatchcase(path, ".benchmarks/baselines/*.json") for path in paths
-    )
-    return head if only_baselines else None
 
 
 def check(run_all: bool, base_ref: str) -> int:
@@ -165,9 +149,6 @@ def main(argv: list[str] | None = None) -> int:
     detect_args.add_argument("--event", required=True)
     detect_args.add_argument("--base")
     sub.add_parser("gate")
-    baseline_args = sub.add_parser("baseline")
-    baseline_args.add_argument("--tested", required=True)
-    baseline_args.add_argument("--branch", required=True)
     check_args = sub.add_parser("check")
     check_args.add_argument("--all", action="store_true")
     check_args.add_argument("--base", default="origin/main")
@@ -180,9 +161,6 @@ def main(argv: list[str] | None = None) -> int:
         for failure in failures:
             print(f"::error title=CI failed::{failure}")
         return 1 if failures else 0
-    if args.command == "baseline":
-        _write_output(f"sha={pushed_baseline(args.tested, args.branch) or ''}\n")
-        return 0
 
     selected = detect(args.event, args.base)
     _write_output("".join(f"{part}={str(part in selected).lower()}\n" for part in PARTS))

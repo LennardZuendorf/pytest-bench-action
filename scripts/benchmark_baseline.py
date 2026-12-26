@@ -14,6 +14,20 @@ def sanitize_branch(branch: str) -> str:
     return branch
 
 
+def baseline_text(data: dict, branch: str) -> str:
+    """The file content to commit for one run: its statistics without the raw timings."""
+    benchmarks = [
+        {**bench, "stats": {k: v for k, v in bench.get("stats", {}).items() if k != "data"}}
+        for bench in data.get("benchmarks", [])
+    ]
+    info = {
+        "branch": branch,
+        "node": data.get("machine_info", {}).get("node", "unknown"),
+        "created_at": datetime.now(UTC).isoformat(),
+    }
+    return json.dumps({**data, "benchmarks": benchmarks, "baseline_info": info}, indent=2) + "\n"
+
+
 def save(branch: str, results_file: str, baselines_dir: str = ".benchmarks/baselines") -> None:
     results_path = Path(results_file)
     if not results_path.exists():
@@ -23,22 +37,11 @@ def save(branch: str, results_file: str, baselines_dir: str = ".benchmarks/basel
     data = json.loads(results_path.read_text(encoding="utf-8"))
     node = data.get("machine_info", {}).get("node", "unknown")
 
-    # Strip raw timing data to reduce file size ~99%
-    for bench in data.get("benchmarks", []):
-        bench.get("stats", {}).pop("data", None)
-
-    # Inject baseline metadata
-    data["baseline_info"] = {
-        "branch": branch,
-        "node": node,
-        "created_at": datetime.now(UTC).isoformat(),
-    }
-
     baselines_path = Path(baselines_dir)
     baselines_path.mkdir(parents=True, exist_ok=True)
 
     out_file = baselines_path / f"{sanitize_branch(branch)}.json"
-    out_file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    out_file.write_text(baseline_text(data, branch), encoding="utf-8")
     print(f"Saved baseline: {out_file} (node={node})")
 
 

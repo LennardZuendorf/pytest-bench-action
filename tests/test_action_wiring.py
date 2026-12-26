@@ -289,3 +289,58 @@ class TestBaselineCommitPushFailureIsNonFatal:
         text = block.group(0)
         assert "if: steps.commit-baseline.outcome == 'failure'" in text
         assert "::warning::" in text
+
+
+class TestCompareBase:
+    def _steps(self, action_text):
+        return re.findall(r"    - name: .*\n(?:(?!    - name: ).*\n)*", action_text)
+
+    def test_every_script_variable_is_set_by_the_action(self, action_text):
+        step = next(step for step in self._steps(action_text) if "id: ab\n" in step)
+        script = (REPO_ROOT / "scripts" / "benchmark_ab.py").read_text(encoding="utf-8")
+        assert set(re.findall(r"^ {8}(BENCH_\w+):", step, re.MULTILINE)) == set(
+            re.findall(r"BENCH_[A-Z_]*[A-Z]", script)
+        )
+
+    def test_inputs_never_become_shell_text(self, action_text):
+        steps = [step for step in self._steps(action_text) if "inputs.compare == 'base'" in step]
+        assert len(steps) == 5
+        for step in steps:
+            assert "${{" not in step.partition("      run: ")[2]
+
+    @pytest.mark.parametrize(
+        ("verdict", "message"),
+        [("regression", "regression"), ("invalid", "Invalid"), ("", "without a verdict")],
+    )
+    def test_last_step_fails_with_its_own_message(self, action_text, verdict, message):
+        script = textwrap.dedent(self._steps(action_text)[-1].partition("run: |\n")[2])
+        result = subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", script],
+            env={**os.environ, "VERDICT": verdict},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 1
+        assert message in result.stdout
+
+
+class TestFailedBaselinePushIsReported:
+    """A rejected push must not be announced as a staged baseline."""
+
+    @pytest.mark.parametrize(("outcome", "updated"), [("success", "true"), ("failure", "false")])
+    def test_output_follows_the_push(self, action_text, tmp_path, outcome, updated):
+        script = re.search(r'^ {8}UPDATE="(?:.*\n)+?^ {8}fi\n', action_text, re.MULTILINE)
+        assert script, "baseline-updated script not found"
+        body = re.sub(
+            r"\$\{\{ (.+?) \}\}",
+            lambda m: outcome if m.group(1).endswith(".outcome") else "true",
+            textwrap.dedent(script.group(0)),
+        )
+        output = tmp_path / "github_output"
+        env = {**os.environ, "GITHUB_OUTPUT": str(output)}
+        subprocess.run(["bash", "-eo", "pipefail", "-c", body], env=env, check=True)
+        assert output.read_text(encoding="utf-8").strip() == f"baseline-updated={updated}"
+
+    def test_comment_knows_about_a_failed_push(self, action_text):
+        assert "PUSH_OUTCOME: ${{ steps.commit-baseline.outcome }}" in action_text
+        assert "process.env.PUSH_OUTCOME === 'failure'" in action_text

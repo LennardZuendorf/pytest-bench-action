@@ -61,6 +61,7 @@ pytest-bench-action/
 └── scripts/
     ├── benchmark_baseline.py   # Baseline save/load/list
     ├── benchmark_compare.py    # Comparison engine (compare-json)
+    ├── benchmark_ab.py         # `compare: base`: measure both sides, judge, save, report
     ├── changes.py              # CI change detection and gate
     └── selftest.sh             # End-to-end pipeline
 ```
@@ -81,6 +82,10 @@ pytest-bench-action/
 | `baselines-dir` | No | `.benchmarks/baselines` | Baseline storage path |
 | `github-token` | **Yes** | — | Token with contents + pull-requests write |
 | `threshold-map` | No | `""` | JSON map of test-name-substring → max-seconds |
+| `compare` | No | `baseline` | `baseline` (stored results) or `base` (measure the base in the same job) |
+| `base-ref` | No | `""` | `base` mode: ref to measure against instead of the first parent |
+| `min-rounds` | No | `3` | `base` mode: fewest rounds per benchmark |
+| `data-path` | No | `""` | `base` mode: test-data folder that must not differ |
 
 ### Outputs
 
@@ -89,8 +94,15 @@ pytest-bench-action/
 | `regression-detected` | `"true"` / `"false"` |
 | `baseline-updated` | `"true"` / `"false"` |
 | `node` | Hostname from `machine_info.node` |
+| `verdict` | `base` mode: `pass`, `regression` or `invalid` |
+| `baseline-commit` | `base` mode: SHA of the pushed results commit, else empty |
 
-## Core Logic (Step by Step)
+## Core Logic: `compare: base`
+
+One step runs `scripts/benchmark_ab.py`, then come comment, artifact and the failing
+step. Rules in `.spec/tech.md`. No verdict is never a pass.
+
+## Core Logic: `compare: baseline` (Step by Step)
 
 ### 1. Checkout
 - `fetch-depth: 2` required for `git show HEAD~1:...`
@@ -200,6 +212,7 @@ uv run task check
 python scripts/benchmark_compare.py compare-json baseline.json results.json --tolerance=20
 python scripts/benchmark_baseline.py save main results.json
 python scripts/benchmark_baseline.py list .benchmarks/baselines/
+uv run pytest tests/test_benchmark_ab.py   # compare: base in real git repositories
 
 # Validate action.yml structure
 cat action.yml
