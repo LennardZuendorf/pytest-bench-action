@@ -509,7 +509,7 @@ runs:
           });
 
     - name: Upload benchmark artifact
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@v7
       with:
         name: benchmark-results-${{ github.run_number }}
         path: ${{ inputs.benchmark-results-file }}
