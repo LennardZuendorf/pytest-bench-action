@@ -120,14 +120,17 @@ To merge a pull request that is slower on purpose, add the `benchmark-override` 
 comment and the outputs still report the regression, but the job passes. Remove the label to
 enforce the check again.
 
-By default, GitHub does not start a `pull_request` workflow when a label changes. The label counts from the
-next push, or right away if you add it to the trigger:
+By default, GitHub does not start a `pull_request` workflow when a label changes. The label counts from your
+next push. To have a label change start a run by itself, add it to the trigger:
 
 ```yaml
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 ```
+
+This does not help when the last commit on the branch is the action's own baseline commit: GitHub skips
+`pull_request` workflows for a head commit marked `[skip ci]`. Push a commit of your own instead.
 
 ## Troubleshooting
 
