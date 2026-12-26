@@ -1,181 +1,176 @@
 # pytest-bench-action
 
-<img src="docs/assets/icon.svg" alt="pytest Benchmark Baseline Check icon" width="96" align="right" />
+<img src="docs/assets/icon.svg" alt="" width="96" align="right">
 
-A reusable GitHub Action that runs `pytest-benchmark`, manages per-branch baselines committed to your repository, compares results against those baselines, and posts a formatted summary comment on every PR.
+**Fail a pull request when it makes your pytest benchmarks slower.**
 
-> Not affiliated with, endorsed by, or sponsored by the Python Software Foundation or the pytest / pytest-benchmark maintainers — an independent, third-party tool.
+[![release](https://img.shields.io/github/v/release/LennardZuendorf/pytest-bench-action?sort=semver&label=release&labelColor=2A2A30&color=FFC53D)](https://github.com/LennardZuendorf/pytest-bench-action/releases/latest)
+[![ci](https://img.shields.io/github/actions/workflow/status/LennardZuendorf/pytest-bench-action/ci.yml?branch=main&label=ci&labelColor=2A2A30)](https://github.com/LennardZuendorf/pytest-bench-action/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-5C5C66?labelColor=2A2A30)](LICENSE)
+
+[Usage](#usage) · [Inputs](#inputs) · [Outputs](#outputs) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
+
+A GitHub Action that runs your [pytest-benchmark](https://pytest-benchmark.readthedocs.io/)
+suite, compares the results with a baseline stored in your repository and posts a table on the
+pull request. There is no server or account to set up: baselines are JSON files that change
+through normal pull requests.
 
 ## Usage
 
-Add the action as a step in a workflow file in your repository — create
-`.github/workflows/benchmark.yml` (any name works) and drop this step into a
-job. The action does its own checkout, so it's the only step you need. For a
-complete, copy-pasteable job (triggers, permissions, runner) see
-[docs/example-workflow.yml](docs/example-workflow.yml).
+Create `.github/workflows/benchmark.yml` and adjust the two commands to your project:
 
 ```yaml
-- uses: lennardzuendorf/pytest-bench-action@v1
-  with:
-    github-token: ${{ secrets.GITHUB_TOKEN }}
-    setup-command: pip install -e ".[dev]"
-    benchmark-run-command: >
-      pytest tests/benchmarks
-      --benchmark-only
-      --benchmark-json=benchmark-results.json
-      -v
-    threshold-map: '{"e2e_create": 30.0, "e2e_search": 5.0, "help": 0.5}'
-    cross-branch-tolerance: 20
-    update-tolerance: 5
-    # Comparability is judged on the CPU fingerprint, not the hostname, so
-    # hosted runners compare cleanly on the same CPU. "false" skips (with a
-    # warning) on a genuine hardware mismatch; set "true" on a stable/self-hosted
-    # runner to fail on one instead.
-    enforce-same-node: "false"
+name: Benchmarks
+
+on:
+  pull_request:
+
+concurrency:
+  group: benchmark-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: lennardzuendorf/pytest-bench-action@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          setup-command: pip install -e ".[dev]"
+          benchmark-run-command: >
+            pytest tests/benchmarks
+            --benchmark-only
+            --benchmark-json=benchmark-results.json
 ```
+
+- Your setup command must install `pytest-benchmark`, and the run command must write the JSON file.
+- The action checks out your repository itself, so you need no `actions/checkout` step.
+- `contents: write` lets it commit the baseline to the pull request branch. `pull-requests: write`
+  lets it post the comment.
+- The `concurrency` group stops two runs from pushing a baseline to the same branch at once.
+
+The first pull request has nothing to compare with. The action commits a baseline to its branch,
+and comparisons start once that pull request is merged.
+
+[docs/example-workflow.yml](docs/example-workflow.yml) shows every option and how to read the
+outputs in a later step.
 
 ## Inputs
 
 | Input | Required | Default | Description |
-|-------|----------|---------|-------------|
-| `python-version` | No | `"3.14"` | Python version for consistent benchmarks (default tracks latest stable; pin an older version if your runner image lacks it) |
-| `benchmark-run-command` | **Yes** | — | Full shell command to run benchmarks |
-| `setup-command` | No | `""` | Shell command to install dependencies |
-| `pre-benchmark-command` | No | `""` | Optional warm-up command run after deps install |
-| `benchmark-results-file` | No | `benchmark-results.json` | Path to the JSON output from pytest-benchmark |
-| `cross-branch-tolerance` | No | `20` | % increase allowed vs main branch baseline |
-| `update-tolerance` | No | `5` | % change threshold that triggers a baseline update |
-| `baselines-dir` | No | `.benchmarks/baselines` | Repo-relative path where baseline JSONs are stored |
-| `github-token` | **Yes** | — | `${{ secrets.GITHUB_TOKEN }}` |
-| `threshold-map` | No | `""` | JSON string mapping test name substrings to max-seconds thresholds |
-| `enforce-same-node` | No | `"false"` | Hardware-mismatch handling. Comparability is judged on the CPU fingerprint, not the hostname. `"true"` fails the job on a genuinely different CPU (stable/self-hosted runners); `"false"` skips that comparison with a warning. See [Runner hardware](#runner-hardware-and-hosted-runners). |
-| `override-label` | No | `benchmark-override` | PR label that waives a regression for that one PR — the regression is still reported but does not fail the job. See [Accepting a known regression](#accepting-a-known-regression). |
+| --- | --- | --- | --- |
+| `github-token` | **Yes** | | `${{ secrets.GITHUB_TOKEN }}` |
+| `benchmark-run-command` | **Yes** | | Shell command that runs the benchmarks and writes the JSON file |
+| `setup-command` | No | `""` | Shell command that installs dependencies |
+| `pre-benchmark-command` | No | `""` | Warm-up command, run after the setup command |
+| `python-version` | No | `"3.14"` | Python version to set up |
+| `benchmark-results-file` | No | `benchmark-results.json` | Path of the JSON file that the run command writes |
+| `cross-branch-tolerance` | No | `20` | Slowdown in percent that is allowed before the job fails |
+| `update-tolerance` | No | `5` | Change in percent, slower or faster, after which the baseline is updated. New and removed benchmarks always update it |
+| `baselines-dir` | No | `.benchmarks/baselines` | Folder in your repository that holds the baselines |
+| `threshold-map` | No | `""` | JSON map from part of a test name to a limit in seconds, for example `{"search": 5.0}`. Shown as pass or fail in the comment; it does not fail the job. Tests without a match use 1 second |
+| `enforce-same-node` | No | `"false"` | `"true"` fails the job when the hardware differs from the baseline's, `"false"` skips that comparison. See [Runner hardware](#runner-hardware) |
+| `override-label` | No | `benchmark-override` | Label that lets one pull request through despite a regression. See [Accept a known regression](#accept-a-known-regression) |
 
 ## Outputs
 
 | Output | Description |
-|--------|-------------|
-| `regression-detected` | `"true"` / `"false"` — a benchmark exceeded tolerance |
-| `baseline-updated` | `"true"` / `"false"` — a baseline commit was made |
-| `node` | Hostname extracted from `machine_info.node` |
-| `comparison-skipped` | `"true"` / `"false"` — a comparison was skipped because it ran on a different runner node (`enforce-same-node: false`) |
-| `regression-overridden` | `"true"` / `"false"` — a regression was detected but waived by the override label |
+| --- | --- |
+| `regression-detected` | `"true"` if a benchmark exceeded the tolerance or is missing |
+| `regression-overridden` | `"true"` if a regression was waived by the label |
+| `comparison-skipped` | `"true"` if a comparison was skipped because the hardware differs |
+| `baseline-updated` | `"true"` if the run produced a new baseline for the pull request branch |
+| `node` | Host name of the runner, from the benchmark results |
 
-## Required Permissions
+## How it works
 
-```yaml
-permissions:
-  contents: write
-  pull-requests: write
-```
+1. Load the baseline of the target branch, and the one from the previous commit if there is one.
+2. Run your benchmark command.
+3. Compare the mean time of each benchmark with both baselines. A benchmark that is in the
+   baseline but not in the run counts as a regression. A new benchmark passes.
+4. Commit a new baseline to the pull request branch if a benchmark became slower or faster than
+   the target branch's baseline by more than `update-tolerance`, was added or was removed. The
+   same happens if there is no baseline yet or it comes from different hardware. The new baseline
+   reaches the target branch when the pull request is merged.
+5. Post the comment, replacing the previous one, and upload the results as an artifact that is
+   kept for 30 days.
+6. Fail the job if there was a regression. This comes last, so you always get the report.
 
-`contents: write` pushes the staged baseline commit onto the PR branch (same-repo PRs only); `pull-requests: write` posts the PR comment.
+The action never pushes to the target branch, so it works with rules that require pull requests.
+A `push` trigger is not needed.
 
-## How It Works
+### Runner hardware
 
-1. **Loads baselines** from git history (target branch + previous commit)
-2. **Runs your benchmark command** via `benchmark-run-command`
-3. **Compares results** against both baselines with configurable tolerance
-4. **Stages an updated baseline commit** on your PR branch when the result exceeds `update-tolerance` (same-repo PRs only, with `[skip ci]` to prevent loops) — it lands on the target branch automatically when the PR merges
-5. **Posts a PR comment** with a formatted table of results and comparisons
-6. **Fails the job** if any benchmark regressed beyond tolerance — after the comment and artifact are published, so you always get the full report
+Timings can only be compared on the same hardware. The action identifies hardware by CPU model,
+architecture, core count and operating system, not by host name. GitHub-hosted runners get a new
+host name for every job, but two runs on the same CPU model still compare.
 
-The action checks out your repository itself (`fetch-depth: 2`); you don't need a separate `actions/checkout` step. See [docs/example-workflow.yml](docs/example-workflow.yml) for a complete reference workflow.
+GitHub's hosted runners use several CPU models, so some runs skip the comparison with a warning.
+Shared machines also add noise, which `cross-branch-tolerance` has to absorb. For the most
+reliable numbers, use a self-hosted runner and set `enforce-same-node: "true"`, so that a
+different machine fails the job.
 
-## Suggested Usage
+### Accept a known regression
 
-Trigger on `pull_request` only. A separate `push` trigger for baseline
-maintenance isn't needed — the baseline update rides along inside the PR
-itself and lands naturally when the PR merges. It also avoids a real failure
-mode: repos with a ruleset requiring PR-only changes on the target branch
-reject any direct push, including this action's own baseline commit.
+To merge a pull request that is slower on purpose, add the `benchmark-override` label to it. The
+comment and the outputs still report the regression, but the job passes. Remove the label to
+enforce the check again.
 
-| Event | What the action does |
-|-------|-----------------------|
-| PR opened / synchronized | Runs your benchmark command on the PR branch tip, compares against the target branch's committed baseline (`cross-branch-tolerance`), posts/updates the PR comment. |
-| Result differs from the target baseline by more than `update-tolerance` | Stages a baseline-update commit **on the PR branch itself** (`[skip ci]`) — same-repo PRs only, skipped for forks. |
-| PR merged | The staged commit is already part of the PR, so it lands on the target branch as part of the normal merge. No separate rerun, no direct push to the target branch. |
+By default, GitHub does not start a `pull_request` workflow when a label changes. The label counts from your
+next push. To have a label change start a run by itself, add it to the trigger:
 
 ```yaml
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 ```
 
-## Runner hardware and hosted runners
-
-Timing numbers are only comparable on the same hardware. The action judges
-comparability on a **CPU/system fingerprint** — `machine_info.cpu.brand_raw` +
-`arch` + core count + `system` — **not** the hostname (`machine_info.node`). The
-hostname is randomized on every GitHub-hosted job, so keying on it would skip
-every comparison after the first; the CPU fingerprint is stable across those
-ephemeral hostnames, so two `ubuntu-latest` runs on the same CPU model compare
-cleanly. (When a run predates the `cpu` block — minimal/legacy output — it falls
-back to the hostname.)
-
-`enforce-same-node` decides what happens when the current run's **hardware**
-differs from the baseline's:
-
-- **`enforce-same-node: "false"` (default)** — the comparison is **skipped** with
-  a `::warning::`, a PR-comment note, and `comparison-skipped=true`. The job does
-  **not** fail. Sensible default for hosted runners.
-- **`enforce-same-node: "true"`** — a hardware mismatch **fails** the job. Use on
-  a **stable/self-hosted runner**, where a different CPU is a real misconfiguration.
-
-Caveat: GitHub rotates its hosted pool across CPU generations, so occasionally
-two `ubuntu-latest` jobs land on different CPUs and the comparison is skipped;
-and shared-VM noise is not removed by fingerprinting (the `cross-branch-tolerance`
-absorbs it). For the most reliable numbers, use a stable/self-hosted runner and
-set `enforce-same-node: "true"`.
-
-## Accepting a known regression
-
-Sometimes a PR is intentionally slower and you want to merge it anyway without
-loosening tolerances for the whole repo. Add the **`benchmark-override`** label
-(configurable via `override-label`) to that pull request:
-
-- the regression is **still detected and still shown** in the PR comment (marked
-  as overridden) and in the `regression-overridden` output;
-- but the **job does not fail**.
-
-The waiver is scoped to that one PR and self-clearing — remove the label to
-re-enforce. It only applies on `pull_request` events; regressions on `push`
-events are always enforced.
+This does not help when the last commit on the branch is the action's own baseline commit: GitHub skips
+`pull_request` workflows for a head commit marked `[skip ci]`. Push a commit of your own instead.
 
 ## Troubleshooting
 
-**First run / "No baseline found".** Expected: there is nothing to compare against yet. The action skips the comparison and notes it in the PR comment. Open (or update) a PR against that branch — the action stages a baseline commit on the PR branch, which lands and comparisons start working once that PR merges.
+| What you see | What it means |
+| --- | --- |
+| "No baseline found" | Expected on the first pull request. Merge it, and later ones are compared |
+| "Comparison skipped" | The run used a different CPU than the baseline. See [Runner hardware](#runner-hardware) |
+| "Performance regression detected" | A benchmark exceeded `cross-branch-tolerance` or is missing. The comment has the full table. If it is intended, [use the label](#accept-a-known-regression) instead of raising the tolerance for everyone |
+| Python version not available | Set `python-version` to one that your runner image has |
+| Baseline commits start other CI systems | The commit message ends with `[skip ci]`. If your CI ignores that, exclude commits that start with `chore(benchmark):` |
 
-**Hardware mismatch / "comparison skipped".** Comparability is judged on the CPU fingerprint (`machine_info.cpu`), not the hostname, so a fresh runner node name alone does **not** skip. A genuinely different CPU does: by default (`enforce-same-node: "false"`) that comparison is **skipped** with a warning and `comparison-skipped=true` — which can happen when GitHub's hosted pool rotates CPU generations. Set `enforce-same-node: "true"` on a stable/self-hosted runner to turn a hardware mismatch into a hard failure. See [Runner hardware and hosted runners](#runner-hardware-and-hosted-runners).
+## Good to know
 
-**Fork PRs don't update baselines.** By design: the action can't push commits back to a fork, so the baseline-update commit is skipped for fork PRs. The comparison and PR comment still run — update the baseline manually afterward if needed.
+- **Fork pull requests never update the baseline**, because the action cannot push to a fork.
+  Update it from a branch in your own repository.
+- **Any base branch works.** The comparison uses the branch that the pull request targets, and each
+  target branch has its own baseline file.
+- **Baselines hold the latest results only.** There is no history or trend over time.
+- **Tested on `ubuntu-latest`.** macOS and Windows runners are untested.
 
-**Baseline commits re-triggering CI.** Baseline commit messages always end with `[skip ci]`. If your CI provider ignores that marker, exclude `chore(benchmark):` commits or the baselines directory from your triggers.
+## Documentation
 
-**`python-version` not available on the runner.** The default tracks the latest stable Python (currently `"3.14"`). On older runner images, pin `python-version: "3.12"` or `"3.13"`.
+- [Example workflow](docs/example-workflow.yml), with every option and the reasons behind it
+- [Changelog](CHANGELOG.md)
+- [Releasing](docs/RELEASING.md), for maintainers
 
-**Job fails with "Performance regression detected".** Working as intended — one or more benchmarks exceeded `cross-branch-tolerance` vs the baseline, or a benchmark present in the baseline is missing from the run. The PR comment and the step log contain the full comparison table. If the slow-down is intentional and you want to merge anyway, add the `benchmark-override` label to the PR (see [Accepting a known regression](#accepting-a-known-regression)) instead of loosening tolerances for the whole repo.
+## Contributing
 
-**My default branch isn't `main`.** Supported. The cross-branch comparison uses the PR's actual base branch (`github.base_ref`), and the PR comment is labelled accordingly. You just need a baseline committed on that branch (it appears after the first push to it).
+Run the unit tests and the self-test, which drives the whole pipeline on a sample suite. Both need
+`pytest` and `pytest-benchmark`.
 
-## Development
-
-This repo dogfoods itself.
-
-```bash
-# Unit tests for the helper scripts (needs pytest + pytest-benchmark)
+```sh
 python -m pytest tests/ -v
-
-# End-to-end harness: runs the sample suite in bench/ and drives the full
-# pipeline (run -> extract node -> compare -> save -> list -> regression)
-# against real pytest-benchmark output. No GitHub required.
 sh scripts/selftest.sh
 ```
 
-- `bench/test_sample_benchmark.py` — a small, deterministic, stdlib-only
-  pytest-benchmark suite used to exercise the action end-to-end.
-- `.github/workflows/ci.yml` — runs the unit tests and the self-test on every
-  push and PR.
-- `.github/workflows/benchmark.yml` — runs the action against `bench/` via
-  `uses: ./`, proving the full composite-action wiring on a real runner.
-- `.github/workflows/release.yml` — one-click, test-gated release (tags +
-  draft GitHub Release). See [docs/RELEASING.md](docs/RELEASING.md).
+Pull requests also run the action on this repository's own benchmarks. Conventions are in
+[AGENTS.md](AGENTS.md).
+
+## License
+
+[MIT](LICENSE). This is an independent project. It is not affiliated with or endorsed by the
+Python Software Foundation or the pytest and pytest-benchmark maintainers.

@@ -7,11 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow 
 
 ### Changed
 
-- New brand icon (`docs/assets/icon.svg`, `icon.png`): dark squircle tile with a hard shadow on the bars
+- New brand icon (`docs/assets/icon.svg`, `icon.png`): dark squircle tile with a paper border, white bars with a hard grey shadow and a yellow corner square
 
 ### Removed
 
 - Unused icon variants `docs/assets/icon-light.svg` and `docs/assets/glyph.svg`
+
+### Fixed
+
+- `update-tolerance` now works in both directions: results that got faster, and new benchmarks, update the baseline too. Before, only slowdowns and removed benchmarks did, so the baseline went stale. When the job fails is unchanged
 
 ## [1.0.0] — 2026-07-12
 

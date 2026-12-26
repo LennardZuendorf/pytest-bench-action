@@ -201,6 +201,37 @@ class TestHardwareFingerprint:
         assert "cross-machine comparison is invalid" in result.stderr
 
 
+class TestCheckUpdate:
+    """check-update: 0 = baseline is current, 1 = it should be replaced."""
+
+    @pytest.mark.parametrize(
+        ("current", "expected"),
+        [
+            ({"test_foo": 100.0}, 0),
+            ({"test_foo": 104.0}, 0),
+            ({"test_foo": 96.0}, 0),
+            ({"test_foo": 105.0}, 0),  # exactly the tolerance is still within it
+            ({"test_foo": 95.0}, 0),
+            ({"test_foo": 110.0}, 1),  # slower
+            ({"test_foo": 90.0}, 1),  # faster
+            ({"test_foo": 100.0, "test_new": 1.0}, 1),  # added
+            ({"test_other": 100.0}, 1),  # removed (and added)
+            ({}, 1),  # removed
+        ],
+    )
+    def test_exit_code(self, run_script, write_json, current, expected):
+        base = write_json("base.json", make_results(benchmarks={"test_foo": 100.0}))
+        cur = write_json("cur.json", make_results(benchmarks=current))
+        result = run_script(SCRIPT, "check-update", str(base), str(cur), "--tolerance=5")
+        assert result.returncode == expected, result.stdout + result.stderr
+
+    def test_different_hardware_cannot_compare(self, run_script, write_json):
+        base = write_json("base.json", with_cpu("Xeon 8370C", "host-A", {"t": 0.010}))
+        cur = write_json("cur.json", with_cpu("EPYC 7763", "host-A", {"t": 0.010}))
+        result = run_script(SCRIPT, "check-update", str(base), str(cur), "--tolerance=5")
+        assert result.returncode == NODE_MISMATCH_EXIT
+
+
 class TestErrorHandling:
     def test_missing_baseline_file_exits_1(self, run_script, fixtures_dir, tmp_path):
         result = run_script(

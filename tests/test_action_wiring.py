@@ -10,10 +10,15 @@ action.yml is read as plain text (CI installs only pytest + pytest-benchmark,
 so PyYAML is not importable here).
 """
 
+import os
 import re
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
 import pytest
+from conftest import REPO_ROOT, make_results
 
 ACTION_YML = Path(__file__).resolve().parent.parent / "action.yml"
 
@@ -53,6 +58,69 @@ class TestCheckUpdateAgainstTargetBaseline:
         block = self._step_block(action_text)
         assert "steps.load-main-baseline.outputs.main_baseline_exists" in block
         assert "steps.load-main-baseline.outputs.main_baseline_path" in block
+
+
+class TestCheckUpdateStepRuns:
+    """Run the step's own shell script with its ${{ }} expressions filled in."""
+
+    @pytest.fixture
+    def should_update(self, action_text, write_json, tmp_path):
+        script = re.search(r"id: check-update\n      run: \|\n((?: {8}.*\n|\n)+)", action_text)
+        assert script, "check-update script not found"
+
+        def _run(baseline: dict | None, current: dict) -> str:
+            values = {
+                "github.action_path": str(REPO_ROOT),
+                "github.base_ref": "main",
+                "steps.load-main-baseline.outputs.main_baseline_exists": str(
+                    baseline is not None
+                ).lower(),
+                "steps.load-main-baseline.outputs.main_baseline_path": str(
+                    write_json("baseline.json", baseline or {})
+                ),
+                "inputs.benchmark-results-file": str(write_json("current.json", current)),
+                "inputs.update-tolerance": "5",
+            }
+            body = re.sub(
+                r"\$\{\{ (.+?) \}\}",
+                lambda m: values[m.group(1)],
+                textwrap.dedent(script.group(1)),
+            )
+            output = tmp_path / "github_output"
+            path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"
+            subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", body],
+                env={**os.environ, "PATH": path, "GITHUB_OUTPUT": str(output)},
+                check=True,
+            )
+            return output.read_text(encoding="utf-8").strip()
+
+        return _run
+
+    @pytest.mark.parametrize(
+        ("current", "expected"),
+        [
+            ({"test_foo": 100.0}, "false"),
+            ({"test_foo": 110.0}, "true"),
+            ({"test_foo": 90.0}, "true"),
+            ({"test_foo": 100.0, "test_new": 1.0}, "true"),
+            ({}, "true"),
+        ],
+        ids=["unchanged", "slower", "faster", "new", "missing"],
+    )
+    def test_decision(self, should_update, current, expected):
+        baseline = make_results(benchmarks={"test_foo": 100.0})
+        assert should_update(baseline, make_results(benchmarks=current)) == (
+            f"should_update={expected}"
+        )
+
+    def test_no_baseline_creates_one(self, should_update):
+        assert should_update(None, make_results()) == "should_update=true"
+
+    def test_different_hardware_replaces_baseline(self, should_update):
+        assert should_update(make_results(node="a"), make_results(node="b")) == (
+            "should_update=true"
+        )
 
 
 class TestSaveBaselineForTargetBranch:
