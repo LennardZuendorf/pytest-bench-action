@@ -17,7 +17,8 @@ The action commits results to the caller's repository, below `baselines-dir`.
 
 - `<branch>` is the target branch of the pull request. The commit goes to the pull request's own branch.
 - A file is saved when there is none yet, a result changed by more than `update-tolerance`, or the benchmarks changed.
-- `compare: baseline` also replaces it when the hardware differs, and saves even when the job fails for a slowdown.
+- `compare: baseline` also replaces it when the hardware differs, and saves even when the job fails for a slowdown. It never saves
+  unreadable results.
 - `compare: base` saves only on a pass or a waived regression.
 - Raw timings are removed, which makes the files about 99% smaller.
 

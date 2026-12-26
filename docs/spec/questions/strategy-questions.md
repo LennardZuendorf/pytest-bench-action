@@ -13,7 +13,6 @@ Open directions for the owner. None of them is planned.
   adoption by more projects?
 - **Users.** The action is built for `indexed`. Should it also grow a public audience? This decides
   how much work documentation and support deserve.
-- **Known gaps in `compare: baseline`.** Fix the [two gaps](../concepts/non-goals.md), or leave that mode as it is?
 - **Results over time.** Files per CPU model are saved for information. Is showing the drift in the comment enough?
 
 An answer becomes a [milestone](../concepts/milestones.md) or a decision note, and leaves this list.

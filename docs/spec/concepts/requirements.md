@@ -14,6 +14,5 @@ The action must:
 5. Accept a new benchmark without failing.
 6. Keep results in the caller's repository, without the raw timings.
 7. Never push to the target branch, and never start a CI loop with its own commit.
-8. Compare and report for pull requests from forks, and commit nothing there. `compare: baseline` does not meet this yet,
-   see [limits](non-goals.md).
+8. Compare and report for pull requests from forks, and commit nothing there.
 9. Let a maintainer accept a slowdown for one pull request, with the slowdown still shown.

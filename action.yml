@@ -53,10 +53,10 @@ inputs:
       Comparability is judged on the CPU/system fingerprint (cpu.brand_raw +
       arch + core count + system), NOT the hostname — so the same machine
       compares cleanly even when its runner node name changes between jobs. On a
-      genuine hardware mismatch: "true" hard-fails the job (correct for
-      stable/self-hosted runners); "false" (default) skips that comparison with
-      a ::warning:: log line and the comparison-skipped output instead of
-      failing. Either way the action never emits a cross-machine comparison.
+      genuine hardware mismatch: "true" hard-fails the job, also with the
+      override label (correct for stable/self-hosted runners); "false" (default)
+      skips that comparison with a ::warning:: log line and the
+      comparison-skipped output instead of failing. Either way the action never emits a cross-machine comparison.
     required: false
     default: "false"
   override-label:
@@ -64,6 +64,7 @@ inputs:
       Pull-request label that waives benchmark regressions for that one PR. When
       the triggering PR carries this label, a detected regression is still shown
       in the PR comment but does NOT fail the job (regression-overridden=true).
+      With compare: baseline, a comparison that could not be made still fails.
       Scoped per-PR and self-clearing — remove the label to re-enforce. Only
       applies on pull_request events.
     required: false
@@ -94,7 +95,7 @@ inputs:
 
 outputs:
   regression-detected:
-    description: '"true" if any regression was detected'
+    description: '"true" if any regression was detected. A comparison that could not be made is not a regression'
     value: ${{ steps.set-outputs.outputs.regression-detected || steps.ab.outputs.regression-detected }}
   baseline-updated:
     description: '"true" if the baseline was updated and committed'
@@ -255,6 +256,19 @@ runs:
         ")
         echo "node=${NODE}" >> "$GITHUB_OUTPUT"
 
+    - name: Check that the results can be compared
+      if: inputs.compare == 'baseline'
+      shell: bash
+      id: results
+      env:
+        RESULTS_FILE: ${{ inputs.benchmark-results-file }}
+      run: |
+        # Comparing the file with itself only fails if the file is unusable.
+        USABLE=true
+        python "$GITHUB_ACTION_PATH/scripts/benchmark_compare.py" compare-json \
+          "$RESULTS_FILE" "$RESULTS_FILE" > /dev/null || USABLE=false
+        echo "usable=${USABLE}" >> "$GITHUB_OUTPUT"
+
     - name: Compare vs main branch baseline
       if: github.event_name == 'pull_request' && steps.load-main-baseline.outputs.main_baseline_exists == 'true'
       shell: bash
@@ -273,6 +287,11 @@ runs:
           echo "::warning::Cross-branch comparison vs '${{ github.base_ref }}' skipped: this run ran on different hardware (CPU model) than the baseline. Set enforce-same-node: true to fail on a hardware mismatch instead."
           echo "main_regression=false" >> "$GITHUB_OUTPUT"
           echo "main_comparison_skipped=true" >> "$GITHUB_OUTPUT"
+        elif [ "$EXIT_CODE" -gt 1 ]; then
+          # Nothing was compared, so this is not a regression. The last step fails the job.
+          echo "main_regression=false" >> "$GITHUB_OUTPUT"
+          echo "main_comparison_skipped=false" >> "$GITHUB_OUTPUT"
+          echo "main_invalid=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
         elif [ "$EXIT_CODE" -ne 0 ]; then
           echo "main_regression=true" >> "$GITHUB_OUTPUT"
           echo "main_comparison_skipped=false" >> "$GITHUB_OUTPUT"
@@ -299,6 +318,11 @@ runs:
           echo "::warning::Previous-commit comparison skipped: this run ran on different hardware (CPU model) than the baseline. Set enforce-same-node: true to fail on a hardware mismatch instead."
           echo "prev_regression=false" >> "$GITHUB_OUTPUT"
           echo "prev_comparison_skipped=true" >> "$GITHUB_OUTPUT"
+        elif [ "$EXIT_CODE" -gt 1 ]; then
+          # Nothing was compared, so this is not a regression. The last step fails the job.
+          echo "prev_regression=false" >> "$GITHUB_OUTPUT"
+          echo "prev_comparison_skipped=false" >> "$GITHUB_OUTPUT"
+          echo "prev_invalid=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
         elif [ "$EXIT_CODE" -ne 0 ]; then
           echo "prev_regression=true" >> "$GITHUB_OUTPUT"
           echo "prev_comparison_skipped=false" >> "$GITHUB_OUTPUT"
@@ -308,7 +332,7 @@ runs:
         fi
 
     - name: Check whether baseline needs updating
-      if: github.event_name == 'pull_request' && inputs.compare == 'baseline'
+      if: github.event_name == 'pull_request' && steps.results.outputs.usable == 'true'
       shell: bash
       id: check-update
       run: |
@@ -332,7 +356,7 @@ runs:
         fi
 
     - name: Save baseline
-      if: inputs.compare == 'baseline'
+      if: steps.results.outputs.usable == 'true'
       shell: bash
       run: |
         SCRIPT_DIR="${{ github.action_path }}/scripts"
@@ -377,6 +401,10 @@ runs:
       if: inputs.compare == 'baseline'
       shell: bash
       id: set-outputs
+      env:
+        RESULTS_USABLE: ${{ steps.results.outputs.usable }}
+        MAIN_INVALID: ${{ steps.compare-main.outputs.main_invalid }}
+        PREV_INVALID: ${{ steps.compare-prev.outputs.prev_invalid }}
       run: |
         MAIN_REG="${{ steps.compare-main.outputs.main_regression }}"
         PREV_REG="${{ steps.compare-prev.outputs.prev_regression }}"
@@ -396,12 +424,21 @@ runs:
           echo "comparison-skipped=false" >> "$GITHUB_OUTPUT"
         fi
 
+        # A comparison that could not be made fails the job but is not a regression,
+        # so the override label does not waive it.
+        case "${RESULTS_USABLE}${MAIN_INVALID}${PREV_INVALID}" in
+          true) INVALID="" ;;
+          true3|true33) INVALID=hardware ;;
+          *) INVALID=error ;;
+        esac
+        echo "invalid=${INVALID}" >> "$GITHUB_OUTPUT"
+
         # Per-PR override: a regression is waived (but still reported) when the
         # triggering PR carries the override label. Never active off a PR.
         OVERRIDE_ACTIVE="${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, inputs.override-label) }}"
         if [ "${REGRESSION}" = "true" ] && [ "${OVERRIDE_ACTIVE}" = "true" ]; then
           echo "regression-overridden=true" >> "$GITHUB_OUTPUT"
-          echo "::warning::Benchmark regression detected but waived by the '${{ inputs.override-label }}' label on this PR — the job will not fail."
+          echo "::warning::Benchmark regression detected but waived by the '${{ inputs.override-label }}' label on this PR — it does not fail the job."
         else
           echo "regression-overridden=false" >> "$GITHUB_OUTPUT"
         fi
@@ -437,6 +474,8 @@ runs:
         OVERRIDE_LABEL: ${{ inputs.override-label }}
         MAIN_COMPARISON_SKIPPED: ${{ steps.compare-main.outputs.main_comparison_skipped }}
         PREV_COMPARISON_SKIPPED: ${{ steps.compare-prev.outputs.prev_comparison_skipped }}
+        RESULTS_USABLE: ${{ steps.results.outputs.usable }}
+        INVALID: ${{ steps.set-outputs.outputs.invalid }}
         IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
       with:
         github-token: ${{ inputs.github-token }}
@@ -459,7 +498,8 @@ runs:
             return 1.0;
           }
 
-          const results = JSON.parse(fs.readFileSync(process.env.RESULTS_FILE, 'utf8'));
+          const usable = process.env.RESULTS_USABLE === 'true';
+          const results = usable ? JSON.parse(fs.readFileSync(process.env.RESULTS_FILE, 'utf8')) : {};
           const thresholdMap = process.env.THRESHOLD_MAP || '';
 
           // Build benchmark results table
@@ -506,19 +546,30 @@ runs:
           }
 
           const isFork = process.env.IS_FORK === 'true';
-          const updateNote = process.env.SHOULD_UPDATE !== 'true'
-            ? `⏭️ **Baseline Update:** Skipped (within ${process.env.UPDATE_TOLERANCE}% threshold)`
-            : isFork
-              ? `⚠️ **Baseline Update:** Change detected, but this PR is from a fork — baselines can't be committed back. Update it manually after merging if needed.`
-              : process.env.PUSH_OUTCOME === 'failure'
-                ? `⚠️ **Baseline Update:** Change detected, but the commit could not be pushed. The next run tries again.`
-                : `💾 **Baseline Update:** Staged on this branch — will land on \`${process.env.BASE_REF}\` when this PR merges.`;
+          const updateNote = !usable
+            ? `⏭️ **Baseline Update:** Skipped — there are no usable results to save.`
+            : process.env.SHOULD_UPDATE !== 'true'
+              ? `⏭️ **Baseline Update:** Skipped (within ${process.env.UPDATE_TOLERANCE}% threshold)`
+              : isFork
+                ? `⚠️ **Baseline Update:** Change detected, but this PR is from a fork — baselines can't be committed back. Update it manually after merging if needed.`
+                : process.env.PUSH_OUTCOME === 'failure'
+                  ? `⚠️ **Baseline Update:** Change detected, but the commit could not be pushed. The next run tries again.`
+                  : `💾 **Baseline Update:** Staged on this branch — will land on \`${process.env.BASE_REF}\` when this PR merges.`;
 
           const regressionNote = process.env.REGRESSION_DETECTED !== 'true'
             ? ''
             : process.env.REGRESSION_OVERRIDDEN === 'true'
-              ? `\n> ⚠️ **Regression detected — overridden** by the \`${process.env.OVERRIDE_LABEL}\` label. The job will **not** fail. Remove the label to re-enforce.\n`
+              ? `\n> ⚠️ **Regression detected — overridden** by the \`${process.env.OVERRIDE_LABEL}\` label. It does **not** fail the job. Remove the label to re-enforce.\n`
               : `\n> ⚠️ **Regression detected** — one or more benchmarks exceeded tolerance.\n`;
+
+          const invalidNotes = {
+            hardware: `\n> ❌ **Different hardware** — this run and a baseline come from different hardware, so they were not compared. This alone is not a regression. The job fails because of \`enforce-same-node: true\`; the \`${process.env.OVERRIDE_LABEL}\` label does not change that.\n`,
+            error: `\n> ❌ **Could not compare** — the results or a baseline could not be read or compared. This alone is not a regression. The job fails; the \`${process.env.OVERRIDE_LABEL}\` label does not change that. See the message below or the job log.\n`,
+          };
+
+          const table = usable
+            ? ['| Test | Mean Time | Threshold | Status |', '|------|-----------|-----------|--------|', tableRows.trimEnd()]
+            : ['_The results file is missing or unreadable._'];
 
           const body = [
             '## 📊 Performance Benchmark Results',
@@ -526,12 +577,10 @@ runs:
             `**Node:** ${process.env.NODE}`,
             `**Python Version:** ${process.env.PYTHON_VERSION}`,
             `**Branch:** ${process.env.CURRENT_BRANCH}`,
-            regressionNote,
+            regressionNote + (invalidNotes[process.env.INVALID] ?? ''),
             '### Benchmark Results',
             '',
-            '| Test | Mean Time | Threshold | Status |',
-            '|------|-----------|-----------|--------|',
-            tableRows.trimEnd(),
+            ...table,
             '',
             '### Baseline Comparisons',
             '',
@@ -543,6 +592,13 @@ runs:
             '',
             updateNote,
           ].join('\n');
+
+          // A fork's token is read-only, so any comment call would fail.
+          if (isFork) {
+            await core.summary.addRaw(body, true).write();
+            core.warning('The benchmark comment could not be posted; the report is in the job summary. The pull request comes from a fork.');
+            return;
+          }
 
           // Deduplicate: delete previous bot comment
           const { data: comments } = await github.rest.issues.listComments({
@@ -575,13 +631,24 @@ runs:
         path: ${{ inputs.benchmark-results-file }}
         retention-days: 30
 
-    - name: Fail on regression
+    - name: Fail on a regression or an impossible comparison
       if: >-
-        steps.set-outputs.outputs.regression-detected == 'true' &&
-        steps.set-outputs.outputs.regression-overridden != 'true'
+        (steps.set-outputs.outputs.regression-detected == 'true' &&
+        steps.set-outputs.outputs.regression-overridden != 'true') ||
+        steps.set-outputs.outputs.invalid != ''
       shell: bash
+      env:
+        REGRESSION: ${{ steps.set-outputs.outputs.regression-detected }}
+        OVERRIDDEN: ${{ steps.set-outputs.outputs.regression-overridden }}
+        INVALID: ${{ steps.set-outputs.outputs.invalid }}
       run: |
-        echo "::error::Performance regression detected — one or more benchmarks exceeded tolerance. See the comparison output above."
+        if [ "$REGRESSION" = "true" ] && [ "$OVERRIDDEN" != "true" ]; then
+          echo "::error::Performance regression detected — one or more benchmarks exceeded tolerance. See the comparison output above."
+        fi
+        case "$INVALID" in
+          hardware) echo "::error::Different hardware: this run and a baseline come from different hardware, so they were not compared. The job fails because enforce-same-node is true." ;;
+          error) echo "::error::Could not compare: the results or a baseline could not be read or compared. See the message in the steps above." ;;
+        esac
         exit 1
 
     # compare: base. The script does everything that needs no GitHub API call.

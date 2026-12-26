@@ -11,5 +11,5 @@ updated: 2026-12-26
 - **Python** comes from `python-version`. The default is 3.14; projects can set another version.
 - **The caller installs** pytest-benchmark and its own dependencies through `setup-command`.
 - **Token.** Saving results needs `contents: write`, the comment needs `pull-requests: write`.
-- **Forks** get a read-only token, so nothing is saved for them. See the known gap in
-  [limits](../concepts/non-goals.md).
+- **Forks** get a read-only token, so nothing is saved for them and the report goes to the job summary instead of a
+  comment.

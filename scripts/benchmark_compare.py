@@ -3,11 +3,13 @@
 
 import json
 import sys
+import traceback
 
 # Exit-code contract of compare-json (exit codes are the API — see docs/spec/tech/exit-codes.md):
 #   0 = all benchmarks within tolerance (or NEW)
-#   1 = a real result: regression beyond tolerance and/or a MISSING benchmark,
-#       or an I/O error (unreadable/malformed file, bad --tolerance)
+#   1 = a real result: regression beyond tolerance and/or a MISSING benchmark
+#   2 = could not compare: unreadable file, bad usage or a crash. Python itself
+#       would exit with 1 on a crash, which would look like a regression.
 #   3 = cannot compare: baseline and current ran on different hardware.
 #       Distinct from 1 so callers can distinguish "compared and it regressed"
 #       from "no valid comparison was possible". The action.yml wrapper decides
@@ -16,8 +18,9 @@ import sys
 #       comparison either way.
 #
 # check-update decides whether a baseline is out of date: 0 = current, 1 = replace
-# it (or an I/O error), 3 = different hardware. Unlike compare-json, it also
+# it, 2 = could not compare, 3 = different hardware. Unlike compare-json, it also
 # reacts to benchmarks that got faster or are new.
+ERROR_EXIT = 2
 NODE_MISMATCH_EXIT = 3
 
 
@@ -61,21 +64,23 @@ def format_time(seconds: float) -> str:
     return f"{seconds:.4f}s"
 
 
+def load_run(path: str, label: str) -> dict:
+    """Read a benchmark JSON file. Exits if it does not hold a benchmark run."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict) or not isinstance(data.get("benchmarks"), list):
+            raise ValueError("it has no list of benchmarks")
+    except Exception as e:
+        print(f"ERROR: cannot load {label} file '{path}': {e}", file=sys.stderr)
+        sys.exit(ERROR_EXIT)
+    return data
+
+
 def load_means(baseline_file: str, current_file: str) -> tuple[dict[str, float], dict[str, float]]:
     """Load both files as name → mean maps. Exits if they cannot be compared."""
-    try:
-        with open(baseline_file, encoding="utf-8") as f:
-            baseline_data = json.load(f)
-    except Exception as e:
-        print(f"ERROR: cannot load baseline file '{baseline_file}': {e}", file=sys.stderr)
-        sys.exit(1)
-
-    try:
-        with open(current_file, encoding="utf-8") as f:
-            current_data = json.load(f)
-    except Exception as e:
-        print(f"ERROR: cannot load current results file '{current_file}': {e}", file=sys.stderr)
-        sys.exit(1)
+    baseline_data = load_run(baseline_file, "baseline")
+    current_data = load_run(current_file, "current results")
 
     # Hardware consistency check. We compare on the CPU/system fingerprint, not
     # the hostname, so the same hardware compares cleanly even when the runner's
@@ -178,7 +183,7 @@ def main() -> None:
         print(
             "Usage: benchmark_compare.py <compare-json|check-update> <baseline> <current> [--tolerance=N]"
         )
-        sys.exit(1)
+        sys.exit(ERROR_EXIT)
 
     command = sys.argv[1]
 
@@ -187,7 +192,7 @@ def main() -> None:
             print(
                 f"Usage: benchmark_compare.py {command} <baseline-file> <current-file> [--tolerance=N]"
             )
-            sys.exit(1)
+            sys.exit(ERROR_EXIT)
 
         baseline_file = sys.argv[2]
         current_file = sys.argv[3]
@@ -198,7 +203,7 @@ def main() -> None:
                     tolerance = float(arg.split("=", 1)[1])
                 except ValueError:
                     print(f"ERROR: invalid tolerance value: {arg}", file=sys.stderr)
-                    sys.exit(1)
+                    sys.exit(ERROR_EXIT)
 
         check = compare_json if command == "compare-json" else baseline_is_current
         passed = check(baseline_file, current_file, tolerance)
@@ -206,8 +211,12 @@ def main() -> None:
 
     else:
         print(f"Unknown command: {command}. Use compare-json or check-update.")
-        sys.exit(1)
+        sys.exit(ERROR_EXIT)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        sys.exit(ERROR_EXIT)
