@@ -13,6 +13,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow 
 
 - Unused icon variants `docs/assets/icon-light.svg` and `docs/assets/glyph.svg`
 
+### Fixed
+
+- `update-tolerance` now works in both directions: results that got faster, and new benchmarks, update the baseline too. Before, only slowdowns and removed benchmarks did, so the baseline went stale. When the job fails is unchanged
+
 ## [1.0.0] — 2026-07-12
 
 First public release.

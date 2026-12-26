@@ -117,8 +117,9 @@ python scripts/benchmark_compare.py compare-json \
 - Output captured to `*_comparison.txt` for PR comment
 
 ### 6. Check Update Needed
-- Compare current branch baseline to results with `update-tolerance`
-- `exit 0` → no update; `exit 1` → update needed
+- `benchmark_compare.py check-update` compares the target branch's baseline to results with `update-tolerance`
+- A slower or faster mean, a new benchmark or a missing one all count as a change
+- `exit 0` → no update; anything else → update needed (`3` = different hardware)
 
 ### 7. Save Baseline
 - Strip raw `data` arrays from stats (~99% size reduction)
@@ -164,7 +165,7 @@ python scripts/benchmark_compare.py compare-json \
 | No baseline (first run) | Skip comparison, save baseline, note in PR comment |
 | Different node than baseline | Fail with clear error, do not compare |
 | Benchmark removed from suite | Mark MISSING, fail |
-| New benchmark not in baseline | Mark NEW, pass |
+| New benchmark not in baseline | Mark NEW, pass, update baseline |
 | PR merges | Staged baseline commit (already part of the PR) lands on the target branch — no rerun |
 | PR from fork | Skip baseline commit, still post comment |
 | `[skip ci]` loop | Commit message includes `[skip ci]` |

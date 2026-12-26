@@ -1,9 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/icon-light.svg">
-  <img src="docs/assets/icon.svg" width="72" height="72" alt="">
-</picture>
+<img src="docs/assets/icon.svg" width="72" height="72" alt="">
 
 # pytest-bench-action
 
@@ -77,7 +74,7 @@ outputs in a later step.
 | `python-version` | No | `"3.14"` | Python version to set up |
 | `benchmark-results-file` | No | `benchmark-results.json` | Path of the JSON file that the run command writes |
 | `cross-branch-tolerance` | No | `20` | Slowdown in percent that is allowed before the job fails |
-| `update-tolerance` | No | `5` | Slowdown in percent after which the baseline is updated |
+| `update-tolerance` | No | `5` | Change in percent, slower or faster, after which the baseline is updated. New and removed benchmarks always update it |
 | `baselines-dir` | No | `.benchmarks/baselines` | Folder in your repository that holds the baselines |
 | `threshold-map` | No | `""` | JSON map from part of a test name to a limit in seconds, for example `{"search": 5.0}`. Shown as pass or fail in the comment; it does not fail the job. Tests without a match use 1 second |
 | `enforce-same-node` | No | `"false"` | `"true"` fails the job when the hardware differs from the baseline's, `"false"` skips that comparison. See [Runner hardware](#runner-hardware) |
@@ -99,8 +96,10 @@ outputs in a later step.
 2. Run your benchmark command.
 3. Compare the mean time of each benchmark with both baselines. A benchmark that is in the
    baseline but not in the run counts as a regression. A new benchmark passes.
-4. If a benchmark is slower than the target branch's baseline by more than `update-tolerance`, or
-   no baseline exists, commit a new baseline to the pull request branch. It reaches the target branch when the pull request is merged.
+4. Commit a new baseline to the pull request branch if a benchmark became slower or faster than
+   the target branch's baseline by more than `update-tolerance`, was added or was removed. The
+   same happens if there is no baseline yet or it comes from different hardware. The new baseline
+   reaches the target branch when the pull request is merged.
 5. Post the comment, replacing the previous one, and upload the results as an artifact that is
    kept for 30 days.
 6. Fail the job if there was a regression. This comes last, so you always get the report.
@@ -150,8 +149,6 @@ on:
   Update it from a branch in your own repository.
 - **Any base branch works.** The comparison uses the branch that the pull request targets, and each
   target branch has its own baseline file.
-- **Faster results do not update the baseline.** To record an improvement, delete the baseline
-  file for the target branch in a pull request, merge it, and let the next one create it again.
 - **Baselines hold the latest results only.** There is no history or trend over time.
 - **Tested on `ubuntu-latest`.** macOS and Windows runners are untested.
 

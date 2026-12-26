@@ -4,7 +4,7 @@
 import json
 import sys
 
-# Exit-code contract (exit codes are the API — see .spec/tech.md):
+# Exit-code contract of compare-json (exit codes are the API — see .spec/tech.md):
 #   0 = all benchmarks within tolerance (or NEW)
 #   1 = a real result: regression beyond tolerance and/or a MISSING benchmark,
 #       or an I/O error (unreadable/malformed file, bad --tolerance)
@@ -14,6 +14,10 @@ import sys
 #       whether this hard-fails (enforce-same-node: true) or skips with a
 #       warning (enforce-same-node: false). We NEVER emit a cross-machine
 #       comparison either way.
+#
+# check-update decides whether a baseline is out of date: 0 = current, 1 = replace
+# it (or an I/O error), 3 = different hardware. Unlike compare-json, it also
+# reacts to benchmarks that got faster or are new.
 NODE_MISMATCH_EXIT = 3
 
 
@@ -57,8 +61,8 @@ def format_time(seconds: float) -> str:
     return f"{seconds:.4f}s"
 
 
-def compare_json(baseline_file: str, current_file: str, tolerance: float) -> bool:
-    """Compare two benchmark JSON files. Returns True if all passed."""
+def load_means(baseline_file: str, current_file: str) -> tuple[dict[str, float], dict[str, float]]:
+    """Load both files as name → mean maps. Exits if they cannot be compared."""
     try:
         with open(baseline_file, encoding="utf-8") as f:
             baseline_data = json.load(f)
@@ -98,8 +102,27 @@ def compare_json(baseline_file: str, current_file: str, tolerance: float) -> boo
                 result[name] = mean
         return result
 
-    baseline_map = build_map(baseline_data)
-    current_map = build_map(current_data)
+    return build_map(baseline_data), build_map(current_data)
+
+
+def percent_change(baseline_mean: float, current_mean: float) -> float:
+    if baseline_mean == 0:
+        return 0.0
+    return (current_mean - baseline_mean) / baseline_mean * 100
+
+
+def baseline_is_current(baseline_file: str, current_file: str, tolerance: float) -> bool:
+    """True if both runs have the same benchmarks and none moved beyond tolerance."""
+    baseline_map, current_map = load_means(baseline_file, current_file)
+    return baseline_map.keys() == current_map.keys() and all(
+        abs(percent_change(mean, current_map[name])) <= tolerance
+        for name, mean in baseline_map.items()
+    )
+
+
+def compare_json(baseline_file: str, current_file: str, tolerance: float) -> bool:
+    """Compare two benchmark JSON files. Returns True if all passed."""
+    baseline_map, current_map = load_means(baseline_file, current_file)
 
     all_names = sorted(set(baseline_map) | set(current_map))
 
@@ -128,10 +151,7 @@ def compare_json(baseline_file: str, current_file: str, tolerance: float) -> boo
 
         baseline_mean = baseline_map[name]
         current_mean = current_map[name]
-        if baseline_mean == 0:
-            change_pct = 0.0
-        else:
-            change_pct = (current_mean - baseline_mean) / baseline_mean * 100
+        change_pct = percent_change(baseline_mean, current_mean)
 
         change_str = f"{change_pct:+.1f}%"
         if change_pct > tolerance:
@@ -155,15 +175,17 @@ def compare_json(baseline_file: str, current_file: str, tolerance: float) -> boo
 
 def main() -> None:
     if len(sys.argv) < 2:
-        print("Usage: benchmark_compare.py compare-json <baseline> <current> [--tolerance=N]")
+        print(
+            "Usage: benchmark_compare.py <compare-json|check-update> <baseline> <current> [--tolerance=N]"
+        )
         sys.exit(1)
 
     command = sys.argv[1]
 
-    if command == "compare-json":
+    if command in ("compare-json", "check-update"):
         if len(sys.argv) < 4:
             print(
-                "Usage: benchmark_compare.py compare-json <baseline-file> <current-file> [--tolerance=N]"
+                f"Usage: benchmark_compare.py {command} <baseline-file> <current-file> [--tolerance=N]"
             )
             sys.exit(1)
 
@@ -178,11 +200,12 @@ def main() -> None:
                     print(f"ERROR: invalid tolerance value: {arg}", file=sys.stderr)
                     sys.exit(1)
 
-        passed = compare_json(baseline_file, current_file, tolerance)
+        check = compare_json if command == "compare-json" else baseline_is_current
+        passed = check(baseline_file, current_file, tolerance)
         sys.exit(0 if passed else 1)
 
     else:
-        print(f"Unknown command: {command}. Use compare-json.")
+        print(f"Unknown command: {command}. Use compare-json or check-update.")
         sys.exit(1)
 
 

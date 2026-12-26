@@ -16,7 +16,7 @@ A release takes one workflow run plus two clicks.
 ## Steps
 
 1. **Date the changelog.** Change the top heading from
-   `## [X.Y.Z] — Unreleased` to `## [X.Y.Z] — YYYY-MM-DD` (commit to `main`).
+   `## Unreleased` to `## [X.Y.Z] — YYYY-MM-DD` (commit to `main`).
    The workflow publishes this section verbatim as the release notes.
 
 2. **Run the Release workflow.** Actions → *Release* → *Run workflow* →

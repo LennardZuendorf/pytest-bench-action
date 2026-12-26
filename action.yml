@@ -31,7 +31,7 @@ inputs:
     required: false
     default: "20"
   update-tolerance:
-    description: "% change threshold that triggers a baseline update commit"
+    description: "% change, slower or faster, beyond which the baseline is updated. New and removed benchmarks always update it"
     required: false
     default: "5"
   baselines-dir:
@@ -265,7 +265,7 @@ runs:
           echo "should_update=true" >> "$GITHUB_OUTPUT"
           echo "No existing baseline for '${{ github.base_ref }}' — will create."
         else
-          if python "${SCRIPT_DIR}/benchmark_compare.py" compare-json \
+          if python "${SCRIPT_DIR}/benchmark_compare.py" check-update \
             "${{ steps.load-main-baseline.outputs.main_baseline_path }}" \
             "${{ inputs.benchmark-results-file }}" \
             --tolerance="${{ inputs.update-tolerance }}" \
