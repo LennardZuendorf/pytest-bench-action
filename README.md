@@ -1,8 +1,6 @@
-<div align="center">
-
-<img src="docs/assets/icon.svg" width="72" height="72" alt="">
-
 # pytest-bench-action
+
+<img src="docs/assets/icon.svg" alt="" width="96" align="right">
 
 **Fail a pull request when it makes your pytest benchmarks slower.**
 
@@ -11,8 +9,6 @@
 [![license: MIT](https://img.shields.io/badge/license-MIT-5C5C66?labelColor=2A2A30)](LICENSE)
 
 [Usage](#usage) · [Inputs](#inputs) · [Outputs](#outputs) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
-
-</div>
 
 A GitHub Action that runs your [pytest-benchmark](https://pytest-benchmark.readthedocs.io/)
 suite, compares the results with a baseline stored in your repository and posts a table on the

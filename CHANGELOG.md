@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow 
 
 ### Changed
 
-- New brand icon (`docs/assets/icon.svg`, `icon.png`): dark squircle tile with a hard shadow on the bars
+- New brand icon (`docs/assets/icon.svg`, `icon.png`): dark squircle tile with a paper border, white bars with a hard grey shadow and a yellow corner square
 
 ### Removed
 
