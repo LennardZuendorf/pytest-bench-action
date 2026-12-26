@@ -3,7 +3,7 @@
 All notable changes to pytest-bench-action are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
-## Unreleased
+## [1.1.0] — 2026-12-26
 
 ### Added
 
