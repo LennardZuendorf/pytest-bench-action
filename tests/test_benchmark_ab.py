@@ -1,6 +1,7 @@
 """compare: base, run in real git repositories with a trivial benchmark command."""
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -112,6 +113,9 @@ class Repo:
             "GITHUB_REPOSITORY": "me/project",
             "GITHUB_REF_NAME": "main",
             "GITHUB_SHA": self.sha,
+            "GITHUB_WORKSPACE": str(work),
+            "GITHUB_ENV": str(temp / "env"),
+            "GITHUB_PATH": str(temp / "path"),
             "RUNNER_TEMP": str(temp),
             "BENCH_BASE_REF": "",
             "BENCH_DATA_PATH": "",
@@ -131,8 +135,8 @@ class Repo:
         code = ab.main()
         lines = (temp / "output").read_text().splitlines()
         outputs = dict(line.split("=", 1) for line in lines)
-        report = Path(outputs["report"]).read_text()
-        assert (temp / "summary.md").read_text() == report
+        report = (temp / "summary.md").read_text()
+        self.comment = Path(outputs["comment"]).read_text()
         return code, outputs, report
 
 
@@ -195,6 +199,85 @@ def test_regression_fails_and_is_not_saved(repo, head, row):
     assert repo.tip() == repo.head
 
 
+class Logged:
+    """A run command that logs each run and does ``special`` on one of them."""
+
+    def __init__(self, log: Path):
+        self.log = log
+
+    def __call__(self, side="", attempt=0, special="") -> str:
+        return (
+            f'side=$(basename "$PWD"); echo "$side" >> {self.log}; '
+            f"n=$(grep -cx $side {self.log}); "
+            # Some tools refuse to overwrite, and a stale file must never be read.
+            "if [ -e results.json ]; then exit 9; fi; "
+            f'if [ "$side$n" = "{side}{attempt}" ]; then {special or ":"}; '
+            f"else {RUN}; fi"
+        )
+
+    def runs(self) -> list[str]:
+        return self.log.read_text().split()
+
+
+@pytest.fixture
+def logged(tmp_path):
+    return Logged(tmp_path / "log")
+
+
+def test_noise_burst_on_one_side_is_not_a_regression(repo, logged):
+    slow = payload({"a": 5.0, "b": 0.9})
+    repo.pull_request(numbers({"a": 1.0, "b": 1.0}), {"slow.json": slow})
+    command = logged("head", 1, "cat slow.json > results.json")
+    code, out, report = repo.run(BENCH_RUN_COMMAND=command)
+    assert (code, out["verdict"]) == (0, "pass")
+    assert logged.runs() == ["base", "head", "base", "head"]
+    assert "measured twice" in report
+    # Each benchmark keeps its own fastest measurement, also in the saved file.
+    assert "| `b.py::b` | 1.0000s | 900.00ms | -10.0% | ok |" in report
+    saved = repo.saved(out["baseline-commit"])["benchmarks"]
+    assert {b["name"]: b["stats"]["min"] for b in saved} == {"a": 1.0, "b": 0.9}
+    raw = {path.name for path in Path(out["work"]).glob("*.json")}
+    assert raw == {"base.json", "head.json", "base-2.json", "head-2.json"}
+
+
+def test_slowdown_in_both_measurements_is_a_regression(repo, logged):
+    repo.pull_request(numbers({"a": 1.0}), numbers({"a": 2.0}))
+    code, out, report = repo.run(BENCH_RUN_COMMAND=logged())
+    assert (code, out["verdict"]) == (1, "regression")
+    assert logged.runs() == ["base", "head", "base", "head"]
+    assert "measured twice" in report
+
+
+@pytest.mark.parametrize(
+    "special, reason",
+    [
+        ("false", "`benchmark-run-command` failed on head"),
+        (":", "is missing or unreadable"),
+        ("cat few.json > results.json", "fewer than 3 rounds on head"),
+        ("cat other.json > results.json", "other benchmarks on head"),
+    ],
+    ids=["failed", "no-file", "rounds", "other-benchmarks"],
+)
+def test_unusable_second_measurement_is_invalid(repo, logged, special, reason):
+    few, other = payload({"a": 1.0}, rounds=1), payload({"a": 1.0, "b": 1.0})
+    repo.pull_request(
+        numbers({"a": 1.0}), numbers({"a": 2.0}) | {"few.json": few, "other.json": other}
+    )
+    code, out, report = repo.run(BENCH_RUN_COMMAND=logged("head", 2, special))
+    assert (code, out["verdict"], out["baseline-commit"]) == (3, "invalid", "")
+    assert reason in report
+    assert "second measurement" in report
+
+
+@pytest.mark.parametrize("head", [{"a": 1.0, "b": 1.0}, {"b": 1.0}], ids=["pass", "removed"])
+def test_no_slowdown_is_measured_once(repo, logged, head):
+    repo.pull_request(numbers({"a": 1.0, "b": 1.0}), numbers(head) | {"x": ""})
+    code, _, report = repo.run(BENCH_RUN_COMMAND=logged())
+    assert code == (0 if "a" in head else 1)
+    assert logged.runs() == ["base", "head"]
+    assert "measured twice" not in report
+
+
 def test_label_waives_a_regression_and_saves_it(repo):
     repo.pull_request(numbers({"a": 1.0}), numbers({"a": 2.0}))
     repo.labels = ["benchmark-override"]
@@ -229,6 +312,11 @@ def test_label_waives_an_invalid_result_but_never_saves_it(repo):
         ({**payload({"a": 1.0}), "machine_info": {}}, "does not say which hardware"),
         ("not json", "head results file `results.json` is missing or unreadable"),
         ({"benchmarks": [{"name": "a"}]}, "missing or unreadable"),
+        (payload({"a": 1.0}) | {"machine_info": {"cpu": "x"}}, "missing or unreadable"),
+        (
+            payload({}) | {"benchmarks": [{"fullname": ["a"], "stats": {"min": 1, "rounds": 5}}]},
+            "missing or unreadable",
+        ),
     ],
     ids=[
         "hardware",
@@ -242,6 +330,8 @@ def test_label_waives_an_invalid_result_but_never_saves_it(repo):
         "no-machine",
         "not-json",
         "malformed",
+        "cpu-text",
+        "name-list",
     ],
 )
 def test_unusable_results_are_invalid(repo, head, reason):
@@ -297,6 +387,76 @@ def test_changed_test_data_is_invalid(repo, head_files, path, valid):
     code, _, report = repo.run(BENCH_DATA_PATH=path)
     assert code == (0 if valid else 3)
     assert ("`data-path`" in report) is not valid
+
+
+def test_changed_test_data_is_found_before_measuring(repo, tmp_path):
+    repo.pull_request(numbers({"a": 1.0}) | {"data/x": "1"}, {"data/x": "2"})
+    ran = tmp_path / "ran"
+    assert repo.run(BENCH_DATA_PATH="data", BENCH_RUN_COMMAND=f"touch {ran}")[0] == 3
+    assert not ran.exists()
+
+
+def test_results_path_that_is_a_folder_is_invalid(repo):
+    repo.pull_request(numbers({"a": 1.0}) | {"results.json/x": "1"}, {"x": ""})
+    code, _, report = repo.run()
+    assert code == 3
+    assert "base results file `results.json` is missing or unreadable" in report
+
+
+def make_tool(environment: Path) -> Path:
+    """A program that an earlier step installed; it always measures the same."""
+    tool = environment / "bin" / "old-tool"
+    tool.parent.mkdir(parents=True)
+    tool.write_text("#!/bin/sh\ncat numbers.json\n")
+    tool.chmod(0o755)
+    return tool.parent
+
+
+@pytest.mark.parametrize("kind", ["running-python", "base-python", "other-venv"])
+def test_tools_installed_before_the_action_are_not_found(repo, monkeypatch, tmp_path, kind):
+    folder = make_tool(tmp_path / "outer")
+    monkeypatch.setenv("PATH", f"{folder}:{ab.os.environ['PATH']}")
+    if kind == "other-venv":
+        (tmp_path / "outer" / "pyvenv.cfg").touch()
+    else:
+        attribute = "prefix" if kind == "running-python" else "base_prefix"
+        monkeypatch.setattr(ab.sys, attribute, str(tmp_path / "outer"))
+    repo.pull_request(numbers({"a": 1.0}), {"x": ""})
+    code, _, report = repo.run(BENCH_RUN_COMMAND="old-tool > results.json")
+    assert code == 3
+    assert "`benchmark-run-command` failed on base with exit code 127" in report
+
+
+def test_system_python_does_not_hide_the_system_tools(repo, monkeypatch, tmp_path):
+    folder = make_tool(tmp_path / "usr")
+    (folder / "bash").symlink_to(shutil.which("bash") or "/bin/bash")
+    monkeypatch.setenv("PATH", f"{folder}:{ab.os.environ['PATH']}")
+    monkeypatch.setattr(ab.sys, "prefix", str(tmp_path / "usr"))
+    repo.pull_request(numbers({"a": 1.0}), {"x": ""})
+    assert repo.run(BENCH_RUN_COMMAND="old-tool > results.json")[0] == 0
+
+
+def test_workspace_variable_points_at_the_measured_side(repo):
+    repo.pull_request(numbers({"a": 1.0}), numbers({"a": 2.0}))
+    code, _, _ = repo.run(BENCH_RUN_COMMAND='cat "$GITHUB_WORKSPACE/numbers.json" > results.json')
+    assert code == 1
+
+
+def test_measured_commands_cannot_write_to_the_job(repo):
+    repo.pull_request(numbers({"a": 1.0}), numbers({"a": 2.0}))
+    files = ("GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STEP_SUMMARY")
+    write = "; ".join(f'test -f "${name}"; echo forged=yes >> "${name}"' for name in files)
+    _, out, report = repo.run(BENCH_SETUP_COMMAND=write)
+    assert "forged" not in out
+    assert "forged" not in report
+    assert not list((repo.tmp / "run1").glob("env"))
+    assert not list((repo.tmp / "run1").glob("path"))
+
+
+def test_pull_request_target_is_refused(repo):
+    repo.pull_request(numbers({"a": 1.0}), numbers({"a": 2.0}))
+    with pytest.raises(SystemExit, match=r"::error::.*pull_request_target"):
+        repo.run(event="pull_request_target")
 
 
 def test_merge_commit_of_another_head_is_invalid(repo):
@@ -400,6 +560,29 @@ def test_rerun_reports_the_commit_of_the_first_attempt(repo):
     assert repo.tip() == first
 
 
+@pytest.mark.parametrize(
+    "files, bot",
+    [
+        ({}, True),
+        ({".benchmarks/baselines/run.py": "evil"}, True),
+        ({"code.json": "{}"}, True),
+        ({SAVED: "{}"}, False),
+    ],
+    ids=["empty", "not-json", "outside", "person"],
+)
+def test_another_commit_on_the_head_is_not_taken_for_saved_results(repo, monkeypatch, files, bot):
+    repo.pull_request(numbers({"a": 1.0}), {"x": ""})
+    if bot:
+        monkeypatch.setenv("GIT_COMMITTER_NAME", ab.BOT)
+        monkeypatch.setenv("GIT_COMMITTER_EMAIL", ab.BOT_EMAIL)
+    repo.git("switch", "-q", "feature/x")
+    repo.commit(files)
+    repo.git("push", "-q", "origin", "feature/x")
+    code, out, report = repo.run()
+    assert (code, out["baseline-commit"]) == (0, "")
+    assert "the branch has moved" in report
+
+
 @pytest.mark.parametrize("change", ["moved", "deleted", "read-only"])
 def test_failed_push_is_a_warning(repo, change, capsys):
     repo.pull_request(numbers({"a": 1.0}), {"x": ""})
@@ -417,6 +600,7 @@ def test_failed_push_is_a_warning(repo, change, capsys):
     assert (code, out["baseline-commit"], out["baseline-updated"]) == (0, "", "false")
     assert "::warning::" in capsys.readouterr().out
     assert "Results not saved" in report
+    assert ("denied" if change == "read-only" else "has moved") in report
     if change == "moved":
         assert repo.tip() == moved
     elif change == "deleted":
@@ -444,12 +628,13 @@ def test_each_side_runs_in_its_own_worktree_and_venv(repo, monkeypatch, tmp_path
     code, _, _ = repo.run(
         BENCH_SETUP_COMMAND=(
             'echo "$(python -c "import sys; print(sys.prefix)")'
-            f'|$VIRTUAL_ENV|$(pwd)|${{PYTHONPATH-unset}}" >> {log}; python -m pip --version'
+            f'|$VIRTUAL_ENV|$(pwd)|${{PYTHONPATH-unset}}|$PYTHONNOUSERSITE" >> {log}; python -m pip --version'
         )
     )
     assert code == 0
     base, head = (line.split("|") for line in log.read_text().splitlines())
-    for prefix, venv, _, pythonpath in (base, head):
+    for prefix, venv, _, pythonpath, no_user_site in (base, head):
+        assert no_user_site == "1"
         assert prefix == venv
         assert pythonpath == "unset"
     assert base[0] != head[0]
@@ -464,6 +649,20 @@ def test_values_from_results_cannot_forge_outputs_or_table_cells(repo):
     assert out["verdict"] == "pass"
     assert out["node"] == "x verdict=forged"
     assert "| `b.py::a\\|b'c d` |" in report
+
+
+def test_long_report_is_shortened_for_the_comment_only(repo):
+    repo.pull_request(numbers({f"{i:04}{'x' * 60}": 1.0 for i in range(900)}), {"x": ""})
+    _, _, report = repo.run()
+    assert len(report) > 65_536 > len(repo.comment)
+    assert repo.comment.startswith(ab.MARKER)
+    assert "job summary" in repo.comment
+    assert "0899" in report
+
+
+def test_short_report_is_the_comment(repo):
+    repo.pull_request(numbers({"a": 1.0}), {"x": ""})
+    assert repo.run()[2] == repo.comment
 
 
 @pytest.mark.parametrize(

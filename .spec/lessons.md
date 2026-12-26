@@ -54,8 +54,13 @@ The action layer couldn't tell a node mismatch (`exit 1`) from a real regression
 ### 14. Timings from another run cannot gate a hosted runner
 The CPU gate (lesson 2) removes wrong comparisons, not noise: the same code varied by up to 37% between runs on the same CPU model, and `indexed` dropped the action over it. On hosted runners, measure both sides in one job (`compare: base`) and compare the fastest round, which other load on the machine disturbs least. Stored results are for information there.
 
+A noise burst can still cover every round of one side: one of three local runs of `indexed` showed +65% on unchanged code. So a slowdown is measured once more before it fails.
+
 ### 15. No verdict must never look like a pass
 The step that fails the job checks for `verdict != 'pass'`, not for a regression. A crash writes no verdict, so it fails, and the override label cannot waive it.
+
+### 16. Two sides in one job can still measure the same code
+A project installed before the action, or through `$GITHUB_WORKSPACE`, is head's code. Base then imports it too, every change is 0% and the job is green. Hide the outer Python environments, so such a setup fails with "command not found".
 
 ---
 

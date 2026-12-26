@@ -85,7 +85,8 @@ In `base` mode the action:
 1. Checks out the base and the merged result into two folders, each with its own virtual environment.
    It runs your three commands in the first, then in the second.
 2. Compares the fastest round of each benchmark. Slower by more than `cross-branch-tolerance`, or
-   removed, is a regression. A new benchmark passes.
+   removed, is a regression. A new benchmark passes. A slowdown is confirmed first: the run command runs
+   once more on both sides, and the fastest round of both measurements counts.
 3. Reports the result as `verdict`:
    - `pass`: the job passes.
    - `regression`: the job fails.
@@ -101,12 +102,20 @@ Things to know:
 - **The label waives both failures.** A pull request with `override-label` passes on `regression` and
   on `invalid`. You need it to merge changed test data, or the first pull request that adds
   benchmarks, because its base has none. Invalid results are never saved.
+- **Install everything in `setup-command`.** Python environments made before the action are hidden from
+  your commands, because they hold the pull request's code for both sides. Use relative paths and no
+  literal `${{ github.workspace }}`; `$GITHUB_WORKSPACE` points at the side being measured.
+- **`uv sync` with `uv run` works**: each folder gets its own `.venv`. Avoid `uv pip install --system`. It
+  bypasses the side's environment and installs both sides into the same Python.
 - **Commands run in separate shells.** A `PATH` change in the setup command, also one through
-  `$GITHUB_PATH`, does not reach the run command. `uv` works: it creates a `.venv` in each folder.
+  `$GITHUB_PATH`, does not reach the run command.
+- **Use the `pull_request` trigger.** The action stops on `pull_request_target`, which would test the
+  target branch.
 - **`base-ref` compares with any branch, tag or full commit SHA**, for example the last release in a
   weekly run. Only pull requests save results.
-- **Two open pull requests can change the same results file.** If that causes a merge conflict, keep
-  either version. A later run replaces it.
+- **Two open pull requests can change the same results file.** GitHub starts no `pull_request` runs while
+  a pull request has a merge conflict, so resolve it first. Take the target branch's file; the next run
+  updates it if needed.
 
 ### Required checks and the results commit
 

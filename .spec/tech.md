@@ -88,10 +88,17 @@ pytest-bench-action/
 `scripts/benchmark_ab.py` does everything that needs no GitHub API call; the steps after it
 post the comment, upload the raw results and fail the job, in that order.
 
-- **Commits.** `github.sha` is checked out with depth 2. On a PR it must be the merge of the
+- **Commits.** `pull_request_target` is refused: it checks out the target branch. `github.sha` is checked out with depth 2. On a PR it must be the merge of the
   event's head; its first parent is the base. `base-ref` replaces the base.
 - **Measuring.** Each side gets a worktree and a venv under `$RUNNER_TEMP`. Base runs
-  completely, then head. Commands reach bash through environment variables.
+  completely, then head. Commands reach bash through environment variables. Python
+  environments from before the action are dropped from `PATH` and `GITHUB_WORKSPACE` is the
+  side's worktree: otherwise both sides could measure head and always pass. GitHub's output,
+  env, path and summary files are scratch files for these commands.
+- **Confirming a slowdown.** If the first comparison finds a slower benchmark, only the run
+  command runs again, base then head. Each benchmark keeps its faster measurement per side,
+  which is also what is saved. A removed benchmark needs no second run. A second run that
+  fails or differs in its benchmarks is invalid.
 - **Verdict.** Keyed by `fullname`, on `stats.min`. Exit codes 0 pass, 1 regression, 3 invalid.
   A crash leaves `verdict` empty, which the last step fails even with the label.
 - **Saved results.** `<baselines-dir>/<target branch>/<machine_key slug>.json`. Drift is shown

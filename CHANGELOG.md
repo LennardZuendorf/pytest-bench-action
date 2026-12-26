@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow 
 
 ### Added
 
-- `compare: base` measures the pull request's base and its merged result in the same job and compares the fastest rounds, so a different runner CPU no longer matters. The default, `compare: baseline`, is unchanged
+- `compare: base` measures the pull request's base and its merged result in the same job and compares the fastest rounds, so a different runner CPU no longer matters. A slowdown is measured a second time before it fails the job. The default, `compare: baseline`, is unchanged
 - Inputs for that mode: `base-ref`, `min-rounds` and `data-path`
 - Outputs `verdict` (`pass`, `regression` or `invalid`) and `baseline-commit`, the SHA of the pushed commit with the saved results
 - In that mode, results are saved per target branch and CPU model, and the report is also written to the job summary

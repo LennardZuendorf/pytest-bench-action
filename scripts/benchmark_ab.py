@@ -25,6 +25,7 @@ from benchmark_compare import format_time, machine_key, percent_change
 EXIT_CODES = {"pass": 0, "regression": 1, "invalid": 3}
 TITLES = {"pass": "✅ pass", "regression": "❌ regression", "invalid": "⚠️ invalid"}
 MARKER = "<!-- pytest-bench-action: base -->"
+COMMENT_LIMIT = 65_536  # GitHub's, in characters
 BOT = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -82,38 +83,98 @@ def make_venv(path: Path) -> None:
     subprocess.run([sys.executable, "-m", "venv", str(path)], check=True)
 
 
-def measure(side: str, commit: str, work: Path) -> dict:
-    """Run the caller's commands on one commit and return the results."""
+def is_outer_environment(folder: str) -> bool:
+    """True for the programs of a Python environment made before the action ran."""
+    path = Path(folder).resolve()
+    running = {Path(prefix, "bin").resolve() for prefix in (sys.prefix, sys.base_prefix)}
+    # A system Python shares its folder with the tools that every command needs.
+    return (path in running and not (path / "bash").exists()) or (
+        path.parent / "pyvenv.cfg"
+    ).exists()
+
+
+def side_environment(side: str, tree: Path, venv: Path, work: Path) -> dict[str, str]:
+    """Variables for one side's commands.
+
+    Anything installed before the action comes from head's checkout. If a command
+    could find it, both sides would measure the same code and always pass.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
+    path = [d for d in env["PATH"].split(os.pathsep) if d and not is_outer_environment(d)]
+    env |= {
+        "GITHUB_WORKSPACE": str(tree),
+        "PATH": os.pathsep.join([str(venv / "bin"), *path]),
+        "PYTHONNOUSERSITE": "1",
+        "VIRTUAL_ENV": str(venv),
+    }
+    for name in ("GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STEP_SUMMARY"):
+        scratch = work / f"{side}-{name}"
+        scratch.touch()
+        env[name] = str(scratch)
+    return env
+
+
+def run_command(side: str, step: str, tree: Path, env: dict[str, str]) -> None:
+    """Run one of the caller's commands in ``tree``."""
+    variable = {
+        "setup-command": "BENCH_SETUP_COMMAND",
+        "pre-benchmark-command": "BENCH_PRE_COMMAND",
+        "benchmark-run-command": "BENCH_RUN_COMMAND",
+    }[step]
+    print(f"::group::{side}: {step}", flush=True)
+    command = ["bash", "-eo", "pipefail", "-c", os.environ[variable]]
+    status = subprocess.run(command, cwd=tree, env=env).returncode
+    print("::endgroup::", flush=True)
+    if status:
+        raise Invalid(f"`{step}` failed on {side} with exit code {status}")
+
+
+def prepare(side: str, commit: str, work: Path) -> dict[str, str]:
+    """Check out and set up one side; returns the environment for its benchmarks."""
     tree, venv = work / side, work / f"{side}-venv"
     git("worktree", "add", "--detach", str(tree), commit)
     make_venv(venv)
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
-    env |= {"VIRTUAL_ENV": str(venv), "PATH": f"{venv / 'bin'}{os.pathsep}{env['PATH']}"}
-    results = tree / os.environ["BENCH_RESULTS_FILE"]
-    for step, variable in (
-        ("setup-command", "BENCH_SETUP_COMMAND"),
-        ("pre-benchmark-command", "BENCH_PRE_COMMAND"),
-        ("benchmark-run-command", "BENCH_RUN_COMMAND"),
-    ):
-        if variable == "BENCH_RUN_COMMAND":
-            # A results file from the repository or the other side is not a measurement.
-            results.unlink(missing_ok=True)
-        print(f"::group::{side}: {step}", flush=True)
-        command = ["bash", "-eo", "pipefail", "-c", os.environ[variable]]
-        status = subprocess.run(command, cwd=tree, env=env).returncode
-        print("::endgroup::", flush=True)
-        if status:
-            raise Invalid(f"`{step}` failed on {side} with exit code {status}")
+    env = side_environment(side, tree, venv, work)
+    run_command(side, "setup-command", tree, env)
+    run_command(side, "pre-benchmark-command", tree, env)
+    return env
+
+
+def measure(side: str, env: dict[str, str], work: Path, copy: str) -> dict:
+    """Run the benchmarks of one side, keep the raw results as ``copy`` and return them."""
+    results = work / side / os.environ["BENCH_RESULTS_FILE"]
     try:
-        shutil.copyfile(results, work / f"{side}.json")
+        # A file from the repository or an earlier run is not a measurement.
+        results.unlink(missing_ok=True)
+        run_command(side, "benchmark-run-command", work / side, env)
+        shutil.copyfile(results, work / copy)
         data = json.loads(results.read_text(encoding="utf-8"))
-        for bench in data["benchmarks"]:
-            float(bench["stats"]["min"]), int(bench["stats"]["rounds"]), bench["fullname"]
-        data["machine_info"].get("node")
+        check_shape(data)
     except (OSError, ValueError, OverflowError, KeyError, TypeError, AttributeError) as error:
         name = code(os.environ["BENCH_RESULTS_FILE"])
         raise Invalid(f"the {side} results file {name} is missing or unreadable") from error
     return data
+
+
+def fastest_of(first: dict, second: dict, side: str) -> dict:
+    """The results of one side with the faster of two measurements per benchmark."""
+    again = {bench["fullname"]: bench for bench in second["benchmarks"]}
+    if again.keys() != {bench["fullname"] for bench in first["benchmarks"]}:
+        raise Invalid(f"there are other benchmarks on {side}")
+    benchmarks = [
+        min(bench, again[bench["fullname"]], key=lambda item: float(item["stats"]["min"]))
+        for bench in first["benchmarks"]
+    ]
+    return {**first, "benchmarks": benchmarks}
+
+
+def check_shape(data: dict) -> None:
+    """Raise if anything that is read later is absent or of the wrong type."""
+    machine_key(data)
+    for bench in data["benchmarks"]:
+        float(bench["stats"]["min"]), int(bench["stats"]["rounds"])
+        if not isinstance(bench["fullname"], str):
+            raise TypeError("fullname is not text")
 
 
 def check_same_data(base: str, head: str, path: str) -> None:
@@ -162,12 +223,27 @@ def comparable(base: dict, head: dict, min_rounds: int) -> tuple[dict, dict]:
     return rows
 
 
+def confirm(runs: dict, envs: dict, work: Path, min_rounds: int) -> dict:
+    """Measure both sides again: a noise burst can cover every round of one side."""
+    try:
+        again = {side: measure(side, envs[side], work, f"{side}-2.json") for side in runs}
+        comparable(again["base"], again["head"], min_rounds)
+        return {side: fastest_of(runs[side], again[side], side) for side in runs}
+    except Invalid as error:
+        raise Invalid(f"{error}, in the second measurement that checks a slowdown") from error
+
+
 def status(base: float | None, head: float | None, tolerance: float) -> str:
     if base is None:
         return "new"
     if head is None:
         return "**removed**"
     return "**slower**" if percent_change(base, head) > tolerance else "ok"
+
+
+def verdicts(before: dict, now: dict, tolerance: float) -> set[str]:
+    names = before.keys() | now.keys()
+    return {status(before.get(name), now.get(name), tolerance) for name in names}
 
 
 # --- Saved results -----------------------------------------------------------
@@ -199,8 +275,12 @@ def branch_tip(branch: str) -> str:
 def only_saves_results(commit: str, head: str, folder: str) -> bool:
     """True for the commit an earlier attempt of this run pushed onto ``head``."""
     git("fetch", "--depth=2", "origin", commit)
-    paths = git("diff", "--name-only", "--no-renames", "-z", head, commit).split("\0")
-    return parents(commit) == [head] and all(p.startswith(f"{folder}/") for p in paths if p)
+    committer = git("log", "-1", "--format=%cn <%ce>", commit)
+    if parents(commit) != [head] or committer != f"{BOT} <{BOT_EMAIL}>":
+        return False
+    diff = git("diff", "--name-only", "--no-renames", "-z", head, commit)
+    paths = [path for path in diff.split("\0") if path]
+    return bool(paths) and all(p.startswith(f"{folder}/") and p.endswith(".json") for p in paths)
 
 
 def commit_on(head: str, path: str, text: str, message: str, work: Path) -> str:
@@ -236,6 +316,14 @@ def table(before: dict, now: dict, title: str, tolerance: float | None = None) -
         line = f"| {code(name)} | {times} | {change} |"
         lines.append(line + (f" {status(old, new, tolerance)} |" if judged else ""))
     return lines
+
+
+def shortened(report: str) -> str:
+    """The report, cut at a line if it is too long for a pull request comment."""
+    if len(report) <= COMMENT_LIMIT:
+        return report
+    note = "\n\nThis report is too long for a comment. The job summary has all of it.\n"
+    return report[: COMMENT_LIMIT - len(note)].rpartition("\n")[0] + note
 
 
 def write_outputs(**values: object) -> None:
@@ -285,13 +373,13 @@ def save(pr: dict | None, folder: str, work: Path, results: dict | None) -> tupl
         if not results["outdated"]:
             return "", False, "The saved results on this branch are already up to date."
         if tip != head:
-            raise Invalid("the branch has moved")
+            raise Invalid("the branch has moved since this run started")
         commit = commit_on(head, results["path"], results["text"], results["message"], work)
         git("push", "origin", f"{commit}:refs/heads/{branch}")
     except (subprocess.CalledProcessError, Invalid) as error:
         reason = one_line(getattr(error, "stderr", None) or error)
         print(f"::warning::Benchmark results could not be saved: {reason}")
-        return "", False, "Results not saved: the push to the pull request branch failed."
+        return "", False, f"Results not saved: {code(reason[:500])}."
     return commit, True, f"Results saved to {code(results['path'])} in {commit[:9]}."
 
 
@@ -302,6 +390,9 @@ def main() -> int:
     min_rounds = int(number("min-rounds", "BENCH_MIN_ROUNDS", int, 1))
     folder = baselines_folder()
     pr = None
+    if env["GITHUB_EVENT_NAME"] == "pull_request_target":
+        # It tests the target branch, not the pull request, so it would always pass.
+        raise SystemExit("::error::compare: base needs `pull_request`, not `pull_request_target`")
     if env["GITHUB_EVENT_NAME"] == "pull_request":
         pr = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))["pull_request"]
     label = env["BENCH_OVERRIDE_LABEL"]
@@ -319,21 +410,24 @@ def main() -> int:
     try:
         base = find_base(sha, env["BENCH_BASE_REF"], pr)
         facts.insert(0, f"Base {base[:9]}")
-        base_data = measure("base", base, work)
-        head_data = measure("head", sha, work)
-        node = head_data["machine_info"].get("node", "unknown")
         if env["BENCH_DATA_PATH"]:
             check_same_data(base, sha, env["BENCH_DATA_PATH"])
-        before, now = comparable(base_data, head_data, min_rounds)
+        runs, envs = {}, {}
+        for side, commit in (("base", base), ("head", sha)):
+            envs[side] = prepare(side, commit, work)
+            runs[side] = measure(side, envs[side], work, f"{side}.json")
+        node = runs["head"]["machine_info"].get("node", "unknown")
+        before, now = comparable(runs["base"], runs["head"], min_rounds)
+        twice = "**slower**" in verdicts(before, now, tolerance)
+        if twice:
+            runs = confirm(runs, envs, work, min_rounds)
+            before, now = comparable(runs["base"], runs["head"], min_rounds)
     except Invalid as error:
         verdict = "invalid"
         body = [f"No comparison: {error}."]
     else:
-        failed = [
-            name
-            for name, old in before.items()
-            if status(old, now.get(name), tolerance).startswith("**")
-        ]
+        head_data = runs["head"]
+        failed = verdicts(before, now, tolerance) & {"**slower**", "**removed**"}
         verdict = "regression" if failed else "pass"
         key = machine_key(head_data) or ""
         cpu = one_line(key.split("|")[0])
@@ -343,6 +437,11 @@ def main() -> int:
         body = [
             f"Fastest round of each benchmark. More than {tolerance:g}% slower than base, "
             "or removed, is a regression.",
+            *(
+                ["A slowdown was measured twice; the times are the fastest of both."]
+                if twice
+                else []
+            ),
             "",
             *table(before, now, "Base", tolerance),
             "",
@@ -366,21 +465,21 @@ def main() -> int:
 
     commit, updated, note = save(pr, folder, work, results)
     waived = labelled and verdict != "pass"
-    report = [MARKER, f"## Benchmarks: {TITLES[verdict]}", ""]
+    lines = [MARKER, f"## Benchmarks: {TITLES[verdict]}", ""]
     if waived:
-        report += [f"The failure is waived by the {code(label)} label.", ""]
-    report += [" · ".join(facts), "", *body, "", note, ""]
-    report_file = work / "report.md"
-    report_file.write_text("\n".join(report), encoding="utf-8")
+        lines += [f"The failure is waived by the {code(label)} label.", ""]
+    report = "\n".join([*lines, " · ".join(facts), "", *body, "", note, ""])
+    comment = work / "comment.md"
+    comment.write_text(shortened(report), encoding="utf-8")
     with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        summary.write("\n".join(report))
-    print("\n".join(report))
+        summary.write(report)
+    print(report)
     if waived:
         print(f"::warning::Benchmark result '{verdict}' is waived by a label on this pull request.")
     write_outputs(
         verdict=verdict,
         waived=waived,
-        report=report_file,
+        comment=comment,
         node=node,
         regression_detected=verdict == "regression",
         regression_overridden=waived and verdict == "regression",
