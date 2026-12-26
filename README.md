@@ -159,12 +159,11 @@ This does not help when the last commit on the branch is the action's own baseli
 
 ## Contributing
 
-Run the unit tests and the self-test, which drives the whole pipeline on a sample suite. Both need
-`pytest` and `pytest-benchmark`.
+Run the checks that a pull request runs for your changes. They need [uv](https://docs.astral.sh/uv/).
+Add `-- --all` to run everything, or run one part with `uv run task lint`, `test` or `e2e`.
 
 ```sh
-python -m pytest tests/ -v
-sh scripts/selftest.sh
+uv run task check
 ```
 
 Pull requests also run the action on this repository's own benchmarks. Conventions are in

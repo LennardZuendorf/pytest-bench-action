@@ -1,0 +1,26 @@
+# CI runs these same commands. Without a global `task`: `uv run task <name>`.
+version: "3"
+
+tasks:
+  lint:
+    desc: Ruff check and format check, ty, workflow syntax
+    cmds:
+      - uv run ruff check
+      - uv run ruff format --check
+      - uv run ty check
+      - uvx --with shellcheck-py==0.12.0.1 --from actionlint-py==1.7.12.25 actionlint
+
+  test:
+    desc: Unit tests with the 85% coverage gate
+    cmds:
+      - uv run pytest tests -q --cov --cov-report=term-missing --cov-fail-under=85
+
+  e2e:
+    desc: Drive the whole script pipeline with real pytest-benchmark output
+    cmds:
+      - uv run sh scripts/selftest.sh
+
+  check:
+    desc: What a PR runs for your changes; `task check -- --all` runs everything
+    cmds:
+      - python3 scripts/changes.py check {{.CLI_ARGS}}

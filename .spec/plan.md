@@ -3,7 +3,7 @@ type: entrypoint
 scope: implementation
 covers: current focus, release status, downstream follow-up
 children: []
-updated: 2026-07-11
+updated: 2026-12-26
 ---
 
 # pytest-bench-action — Implementation Plan
@@ -21,7 +21,7 @@ is the source of truth (see [tech.md](tech.md) Implementation Map).
   save/load/list, dual comparison, deduplicated PR comment, `[skip ci]`
   auto-commit, artifact upload, `threshold-map`.
 - **Tests + dogfood** — shipped. `tests/` (unit + real-output + action-wiring),
-  `scripts/selftest.sh`, `bench/`, `.github/workflows/{ci,benchmark}.yml`.
+  `scripts/selftest.sh`, `bench/`, `.github/workflows/ci.yml`.
 - **Release automation** — shipped. `.github/workflows/release.yml` +
   `docs/RELEASING.md` (manual, test-gated, floating-major tag).
 - **Regression-bug fixes (2026-07-11, this branch):**

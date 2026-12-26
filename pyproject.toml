@@ -1,0 +1,26 @@
+# Development tooling only: the action itself is stdlib Python and needs none of it.
+[project]
+name = "pytest-bench-action"
+version = "0"
+requires-python = ">=3.11"
+
+[dependency-groups]
+dev = [
+    "go-task-bin>=3.45",
+    "pytest>=9.1.1",
+    "pytest-benchmark>=5.2.3",
+    "pytest-cov>=7.1.0",
+    # Keep in step with .pre-commit-config.yaml.
+    "ruff==0.17.8",
+    "ty==0.0.58",
+]
+
+[tool.uv]
+package = false
+
+[tool.coverage.run]
+branch = true
+source = ["scripts"]
+# The tests also run the scripts as command-line programs.
+patch = ["subprocess"]
+parallel = true

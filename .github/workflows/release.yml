@@ -32,26 +32,31 @@ jobs:
 
       - name: Validate version format
         run: |
-          echo "${VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
             || { echo "::error::version must look like v1.2.3 (got '${VERSION}')"; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
-      - name: Install test dependencies
-        run: python -m pip install --upgrade pip pytest pytest-benchmark
+      - name: Install dependencies
+        run: |
+          python -m pip install uv
+          python -m uv sync --locked
+
+      - name: Lint (release gate)
+        run: uv run task lint
 
       - name: Run unit tests (release gate)
-        run: python -m pytest tests/ -q
+        run: uv run task test
 
       - name: Run end-to-end self-test (release gate)
-        run: sh scripts/selftest.sh
+        run: uv run task e2e
 
       - name: Create and push tags
         run: |

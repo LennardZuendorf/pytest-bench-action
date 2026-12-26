@@ -22,7 +22,7 @@ A release takes one workflow run plus two clicks.
 2. **Run the Release workflow.** Actions → *Release* → *Run workflow* →
    branch `main`, `version: vX.Y.Z` (e.g. `v1.0.0`). The workflow:
    - refuses to run from any ref other than `main`;
-   - re-runs the unit tests and the end-to-end self-test as a release gate;
+   - re-runs lint, the unit tests and the end-to-end self-test as a release gate;
    - creates the annotated `vX.Y.Z` tag and force-moves the floating major tag
      (`v1`) to it — this is what makes `uses: ...@v1` track releases;
    - drafts a GitHub Release titled `vX.Y.Z` with the top CHANGELOG section as

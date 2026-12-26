@@ -90,7 +90,7 @@ Release-gate sequencing and status live in [plan.md](plan.md).
 A release is ready when ALL of the following are true.
 
 ### Functionality
-- [x] Composite action runs end-to-end on a real pytest-benchmark suite — the full script pipeline is proven against real pytest-benchmark 5.x output by `scripts/selftest.sh` and the real-output unit tests (2026-06-11); the GitHub-hosted run is exercised by the `benchmark.yml` dogfood workflow on the next push/PR
+- [x] Composite action runs end-to-end on a real pytest-benchmark suite — the full script pipeline is proven against real pytest-benchmark 5.x output by `scripts/selftest.sh` and the real-output unit tests (2026-06-11); the GitHub-hosted run is exercised by the `bench` job in `ci.yml` on the next push/PR
 - [x] Regressions fail the job, after the PR comment and artifact are published (2026-06-10)
 - [x] Baseline save/load/list works correctly
 - [x] Comparison detects regressions and new/missing benchmarks
