@@ -22,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow 
 
 ### Fixed
 
+- A baseline commit that could not be pushed is no longer reported as staged, in the comment and in `baseline-updated`
 - `update-tolerance` now works in both directions: results that got faster, and new benchmarks, update the baseline too. Before, only slowdowns and removed benchmarks did, so the baseline went stale. When the job fails is unchanged
 
 ## [1.0.0] — 2026-07-12

@@ -322,3 +322,25 @@ class TestCompareBase:
         )
         assert result.returncode == 1
         assert message in result.stdout
+
+
+class TestFailedBaselinePushIsReported:
+    """A rejected push must not be announced as a staged baseline."""
+
+    @pytest.mark.parametrize(("outcome", "updated"), [("success", "true"), ("failure", "false")])
+    def test_output_follows_the_push(self, action_text, tmp_path, outcome, updated):
+        script = re.search(r'^ {8}UPDATE="(?:.*\n)+?^ {8}fi\n', action_text, re.MULTILINE)
+        assert script, "baseline-updated script not found"
+        body = re.sub(
+            r"\$\{\{ (.+?) \}\}",
+            lambda m: outcome if m.group(1).endswith(".outcome") else "true",
+            textwrap.dedent(script.group(0)),
+        )
+        output = tmp_path / "github_output"
+        env = {**os.environ, "GITHUB_OUTPUT": str(output)}
+        subprocess.run(["bash", "-eo", "pipefail", "-c", body], env=env, check=True)
+        assert output.read_text(encoding="utf-8").strip() == f"baseline-updated={updated}"
+
+    def test_comment_knows_about_a_failed_push(self, action_text):
+        assert "PUSH_OUTCOME: ${{ steps.commit-baseline.outcome }}" in action_text
+        assert "process.env.PUSH_OUTCOME === 'failure'" in action_text
