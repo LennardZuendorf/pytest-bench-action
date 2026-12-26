@@ -4,7 +4,7 @@
 import json
 import sys
 
-# Exit-code contract of compare-json (exit codes are the API — see .spec/tech.md):
+# Exit-code contract of compare-json (exit codes are the API — see docs/spec/tech/exit-codes.md):
 #   0 = all benchmarks within tolerance (or NEW)
 #   1 = a real result: regression beyond tolerance and/or a MISSING benchmark,
 #       or an I/O error (unreadable/malformed file, bad --tolerance)

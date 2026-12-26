@@ -15,7 +15,7 @@ import pytest
             [".benchmarks/baselines/main.json", "scripts/benchmark_compare.py"],
             "lint test e2e bench bench-baseline",
         ),
-        (["README.md", ".spec/tech.md", "docs/RELEASING.md"], ""),
+        (["README.md", "docs/spec/tech.md", "docs/RELEASING.md", ".vibe/spec.json"], ""),
         ([".github/workflows/release.yml"], "lint"),
         (["tests/test_changes.py"], "lint test"),
         (["scripts/selftest.sh"], "e2e"),

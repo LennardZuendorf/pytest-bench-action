@@ -25,7 +25,7 @@
 
 - **ALWAYS test with a real `pytest-benchmark` JSON** before pushing
 - **ALWAYS include `[skip ci]` in baseline commit messages** — prevents infinite CI loops
-- **NEVER compare across machines** — node mismatch must exit with a clear error
+- **NEVER compare across hardware** — a mismatch exits with code 3; the action then skips with a warning or fails
 - **NEVER push a baseline commit directly to the target/protected branch** — stage it on the PR branch itself (same-repo PRs only) so it lands via the normal PR merge
 - **NEVER use third-party Python packages in `scripts/`** — stdlib only
 - **NEVER proceed without user confirmation**
@@ -58,6 +58,7 @@ pytest-bench-action/
 ├── action.yml                  # Composite action definition
 ├── Taskfile.yml                # Commands CI runs (lint, test, e2e, check)
 ├── pyproject.toml              # Dev tooling only
+├── docs/spec/                  # Spec: product, tech, design, plan, lessons
 └── scripts/
     ├── benchmark_baseline.py   # Baseline save/load/list
     ├── benchmark_compare.py    # Comparison engine (compare-json)
@@ -100,7 +101,7 @@ pytest-bench-action/
 ## Core Logic: `compare: base`
 
 One step runs `scripts/benchmark_ab.py`, then come comment, artifact and the failing
-step. Rules in `.spec/tech.md`. No verdict is never a pass.
+step. Rules in `docs/spec/tech/compare-base.md`. No verdict is never a pass.
 
 ## Core Logic: `compare: baseline` (Step by Step)
 
@@ -126,7 +127,7 @@ NODE=$(python -c "import json; print(json.load(open('benchmark-results.json')).g
 python scripts/benchmark_compare.py compare-json \
   <baseline.json> <results.json> --tolerance=<N>
 ```
-- Node mismatch → `exit 1` with clear error
+- Hardware mismatch → `exit 3`; `enforce-same-node` chooses skip or fail
 - MISSING benchmarks → fail
 - NEW benchmarks → pass
 - `change_pct > tolerance` → fail
@@ -179,11 +180,11 @@ python scripts/benchmark_compare.py compare-json \
 | Case | Behaviour |
 |------|-----------|
 | No baseline (first run) | Skip comparison, save baseline, note in PR comment |
-| Different node than baseline | Fail with clear error, do not compare |
+| Different hardware than baseline | Do not compare; skip with a warning, or fail with `enforce-same-node` |
 | Benchmark removed from suite | Mark MISSING, fail |
 | New benchmark not in baseline | Mark NEW, pass, update baseline |
 | PR merges | Staged baseline commit (already part of the PR) lands on the target branch — no rerun |
-| PR from fork | Skip baseline commit, still post comment |
+| PR from fork | Skip baseline commit; the `baseline` comment step fails (known gap), `base` uses the job summary |
 | `[skip ci]` loop | Commit message includes `[skip ci]` |
 
 ## Git Commit Standards
@@ -220,10 +221,17 @@ cat action.yml
 
 ## CI
 
-One PR workflow, `ci.yml`; see `.spec/tech.md`. Add a job there, never a second PR
+One PR workflow, `ci.yml`; see `docs/spec/tech/ci.md`. Add a job there, never a second PR
 workflow. `scripts/changes.py` holds the rules for what a change may skip: a new
 top-level folder needs a rule and a case in `tests/test_changes.py`. `ci` is the
 one check a ruleset requires.
+
+## Spec
+
+`docs/spec/` holds the current product and technical decisions. Read `product.md`, `tech.md` and `lessons.md`
+there before a change, and update the matching note in the same pull request. Use the `vibe:spec` skill to edit
+it, then run `vibe-spec validate --strict`. Feature designs and plans live in `docs/superpowers/` and are
+deleted before the merge.
 
 ## Best Practices
 

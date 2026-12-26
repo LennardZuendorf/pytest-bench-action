@@ -30,8 +30,7 @@ RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     (
         (
             "docs/*",
-            ".spec/*",
-            ".agents/*",
+            ".vibe/*",
             "README.md",
             "AGENTS.md",
             "CLAUDE.md",
