@@ -1,5 +1,5 @@
 # Every check for PRs and main. `changes` picks the parts a change can affect
-# (scripts/changes.py); `ci` is the one check to require. See .spec/tech.md.
+# (scripts/changes.py); `ci` is the one check to require. See docs/spec/tech/ci.md.
 # Local equivalent: `task check`.
 name: ci
 
