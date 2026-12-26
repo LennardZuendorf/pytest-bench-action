@@ -17,9 +17,11 @@ is the source of truth (see [tech.md](tech.md) Implementation Map).
 
 ## Status
 
-- **Core action** — shipped. Composite `action.yml` (20 steps): baseline
+- **Core action** — shipped. Composite `action.yml`: baseline
   save/load/list, dual comparison, deduplicated PR comment, `[skip ci]`
   auto-commit, artifact upload, `threshold-map`.
+- **Same-job comparison** — built, unreleased. `compare: base` with results saved per
+  CPU model (`scripts/benchmark_ab.py`).
 - **Tests + dogfood** — shipped. `tests/` (unit + real-output + action-wiring),
   `scripts/selftest.sh`, `bench/`, `.github/workflows/ci.yml`.
 - **Release automation** — shipped. `.github/workflows/release.yml` +
@@ -76,11 +78,8 @@ Marketplace Developer Agreement); it cannot be automated from a branch. See
 
 ## Downstream follow-up (not in this repo)
 
-After the new tag ships, the `indexed` consumer must: bump its
-`pytest-bench-action` pin, set `enforce-same-node` (`"false"` hosted /
-`"true"` self-hosted), use the `benchmark-override` label to waive a known
-regression, and resolve its `.spec/tech.md` Open Technical Question #7. **Do not
-edit `indexed` from this repo.**
+`indexed` returns to this action with `compare: base`: a blocking job on PRs, and a
+weekly run with the last release as `base-ref`. **Do not edit `indexed` from this repo.**
 
 ---
 

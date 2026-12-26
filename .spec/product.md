@@ -2,7 +2,7 @@
 type: entrypoint
 scope: product
 children: []
-updated: 2026-07-11
+updated: 2026-12-26
 ---
 
 # pytest-bench-action — Product
@@ -58,6 +58,7 @@ Feature-level detail was collapsed into this root spec and the code once shipped
 | **PR comment with results table** | P0 | `action.yml` (github-script step) |
 | **Per-test threshold map** | P1 | `action.yml` (PR comment) |
 | **Configurable node enforcement** (`enforce-same-node`) | P1 | `action.yml` + `scripts/benchmark_compare.py` |
+| **Same-job base comparison** (`compare: base`) | P1 | `scripts/benchmark_ab.py` + `action.yml` |
 | **Per-PR regression override** (`override-label`) | P1 | `action.yml` |
 | **Integration test suite** | P0 (release gate) | `tests/` |
 | **Self-test / dogfood CI** | P0 (release gate) | `scripts/selftest.sh`, `.github/workflows/` |
@@ -81,7 +82,8 @@ Release-gate sequencing and status live in [plan.md](plan.md).
 3. **Accepted regressions are waived per-PR, not repo-wide.** `override-label` (default `benchmark-override`) lets a maintainer merge one intentionally-slower PR without loosening tolerances for everyone. The regression is still detected and shown (`regression-overridden`, PR-comment banner) — only the job failure is suppressed. Opt-in, self-clearing (remove the label), `pull_request`-only; never a blanket toggle.
 4. **Single PR comment, deduplicated.** Previous bot comments are deleted before posting to keep PR threads clean. One comment per run, always fresh.
 5. **`[skip ci]` on baseline commits.** Prevents infinite CI loops when the action commits an updated baseline. Non-negotiable.
-6. **`update-tolerance` separate from `cross-branch-tolerance`.** Baseline updates only trigger when performance genuinely shifts (default 5%), not on every noisy run.
+6. **Two compare modes; `baseline` stays the default.** Stored results come from another run, and hosted runners change CPU model between runs; even on one model the same code varied by up to 37%. `compare: base` measures the base and the merged result in one job and judges only that. Results are still saved, per CPU model, and shown as information. An unfair measurement is `invalid` and fails; the label waives it, or a PR that changes test data could never merge. (2026-12-26)
+7. **`update-tolerance` separate from `cross-branch-tolerance`.** Baseline updates only trigger when performance genuinely shifts (default 5%), not on every noisy run.
 
 ---
 

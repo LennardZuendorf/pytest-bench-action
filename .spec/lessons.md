@@ -1,6 +1,6 @@
 ---
 type: lessons
-updated: 2026-07-11
+updated: 2026-12-26
 ---
 
 # pytest-bench-action — Lessons & Gotchas
@@ -50,6 +50,12 @@ When a PR is intentionally slower, loosening `cross-branch-tolerance` / `thresho
 
 ### 13. Distinct exit codes are the cleanest cross-layer signal
 The action layer couldn't tell a node mismatch (`exit 1`) from a real regression (`exit 1`) — both looked identical, so a mismatch false-failed the job. Giving the script a **dedicated exit code** (`3`) for "cannot compare" let the shell branch on it (`[ "$EXIT_CODE" -eq 3 ]`) with no fragile stdout grepping. Matches the repo's "exit codes are the API" philosophy. When a script needs to tell a wrapper *why* it failed, add a code — don't parse messages.
+
+### 14. Timings from another run cannot gate a hosted runner
+The CPU gate (lesson 2) removes wrong comparisons, not noise: the same code varied by up to 37% between runs on the same CPU model, and `indexed` dropped the action over it. On hosted runners, measure both sides in one job (`compare: base`) and compare the fastest round, which other load on the machine disturbs least. Stored results are for information there.
+
+### 15. No verdict must never look like a pass
+The step that fails the job checks for `verdict != 'pass'`, not for a regression. A crash writes no verdict, so it fails, and the override label cannot waive it.
 
 ---
 

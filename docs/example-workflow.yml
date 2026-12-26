@@ -60,6 +60,10 @@ jobs:
           # with a fresh node name. "false" skips (don't fail) on a genuine
           # hardware mismatch; "true" fails (use on a stable/self-hosted runner).
           enforce-same-node: "false"
+          # "base" measures the PR's base in this same job instead of using a stored
+          # baseline: better on hosted runners, but runs the suite twice. It ignores
+          # threshold-map and enforce-same-node. See "Compare modes" in the README.
+          compare: baseline
           # PR label that waives a regression for a single PR (default shown).
           override-label: benchmark-override
 
