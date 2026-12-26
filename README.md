@@ -162,20 +162,25 @@ events are always enforced.
 This repo dogfoods itself.
 
 ```bash
-# Unit tests for the helper scripts (needs pytest + pytest-benchmark)
-python -m pytest tests/ -v
+uv sync
+
+# What a PR runs for your changes (`-- --all` runs everything)
+uv run task check
+
+# Single parts: lint, test, e2e
+uv run task test
 
 # End-to-end harness: runs the sample suite in bench/ and drives the full
 # pipeline (run -> extract node -> compare -> save -> list -> regression)
 # against real pytest-benchmark output. No GitHub required.
-sh scripts/selftest.sh
+uv run task e2e
 ```
 
 - `bench/test_sample_benchmark.py` — a small, deterministic, stdlib-only
   pytest-benchmark suite used to exercise the action end-to-end.
-- `.github/workflows/ci.yml` — runs the unit tests and the self-test on every
-  push and PR.
-- `.github/workflows/benchmark.yml` — runs the action against `bench/` via
-  `uses: ./`, proving the full composite-action wiring on a real runner.
+- `.github/workflows/ci.yml` — runs lint, unit tests and the self-test on PRs and
+  `main`, limited to what the changed files can affect (`scripts/changes.py`).
+  On PRs its `bench` job also runs the action against `bench/` via `uses: ./`.
+  `ci` is the one check to require.
 - `.github/workflows/release.yml` — one-click, test-gated release (tags +
   draft GitHub Release). See [docs/RELEASING.md](docs/RELEASING.md).

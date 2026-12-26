@@ -7,6 +7,8 @@
 # Ruff lints (--fix) and formats the Python helper scripts + tests; ty
 # type-checks them. Ruff config lives in ruff.toml, ty config in ty.toml.
 #
+# Keep the ruff and ty versions in step with pyproject.toml.
+#
 # .benchmarks/baselines/*.json is bot-committed generated data (see
 # scripts/benchmark_baseline.py). It's excluded from end-of-file-fixer and
 # trailing-whitespace so a machine-written file can't fail CI on

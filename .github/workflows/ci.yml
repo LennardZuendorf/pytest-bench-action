@@ -1,26 +1,179 @@
-name: CI
+# Every check for PRs and main. `changes` picks the parts a change can affect
+# (scripts/changes.py); `ci` is the one check to require. See .spec/tech.md.
+# Local equivalent: `task check`.
+name: ci
 
 on:
-  push:
+  workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A shared group drops queued runs, so each run on main gets its own.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  unit-tests:
-    name: Unit tests + self-test
+  changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lint: ${{ steps.detect.outputs.lint }}
+      test: ${{ steps.detect.outputs.test }}
+      e2e: ${{ steps.detect.outputs.e2e }}
+      bench: ${{ steps.detect.outputs.bench }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the parts to run
+        id: detect
+        env:
+          # A PR is checked out as its merge commit, whose first parent is the base.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: python3 scripts/changes.py detect --event "$GITHUB_EVENT_NAME" --base "$BASE"
 
+  lint:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+      - name: Install dependencies
+        run: |
+          python -m pip install uv
+          python -m uv sync --locked
+      - name: Format, lint, types and workflows
+        run: uv run task lint
 
-      - name: Install test dependencies
-        run: python -m pip install --upgrade pip pytest pytest-benchmark
+  test:
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: |
+          python -m pip install uv
+          python -m uv sync --locked
+      - name: Unit tests with coverage
+        run: uv run task test
 
-      - name: Run unit tests
-        run: python -m pytest tests/ -v
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: |
+          python -m pip install uv
+          python -m uv sync --locked
+      - name: Script pipeline against real benchmark output
+        run: uv run task e2e
 
-      - name: Run end-to-end self-test
-        run: sh scripts/selftest.sh
+  bench:
+    # Runs the action on its own sample suite. It may push a baseline commit to
+    # the PR branch. Hosted runners vary, so this proves the wiring, not the numbers.
+    needs: changes
+    if: needs.changes.outputs.bench == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      baseline_sha: ${{ steps.baseline.outputs.sha }}
+    steps:
+      # `uses: ./` needs action.yml on disk; the action then checks out again.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Benchmark and compare
+        uses: ./
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          python-version: "3.14"
+          setup-command: python -m pip install --upgrade pip pytest pytest-benchmark
+          benchmark-run-command: >
+            pytest bench/
+            --benchmark-only
+            --benchmark-json=benchmark-results.json
+            -q
+          cross-branch-tolerance: 50
+          update-tolerance: 10
+          threshold-map: '{"sum_range": 0.5, "sort_list": 0.5, "str_join": 0.5}'
+      - name: Find the pushed baseline commit
+        id: baseline
+        # The action pushes before it fails on a regression.
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          TESTED: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.head_ref }}
+        run: python3 scripts/changes.py baseline --tested "$TESTED" --branch "$BRANCH"
+
+  ci:
+    needs: [changes, lint, test, e2e, bench]
+    if: >-
+      always()
+      && (github.event_name != 'pull_request' || github.event.pull_request.draft != true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every requested job passed
+        id: gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/changes.py gate
+      - name: Report the same result on the baseline commit
+        # That commit skips CI, so without this the required check never reports.
+        if: ${{ !cancelled() && needs.bench.outputs.baseline_sha != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.bench.outputs.baseline_sha }}
+          STATE: ${{ steps.gate.outcome == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$STATE" -f context=ci \
+            -f description="Baseline update only; result of the commit it was measured on" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

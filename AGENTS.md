@@ -1,6 +1,6 @@
 # AGENTS.md - pytest-bench-action Engineering Guide
 
-**Last Updated:** 2026-06-06
+**Last Updated:** 2026-12-26
 **Repository:** pytest-bench-action (reusable GitHub Action)
 
 ## Core Operating Principles
@@ -56,9 +56,13 @@ pytest-bench-action/
 ├── CLAUDE.md                   # Symlink → AGENTS.md
 ├── README.md                   # Usage documentation
 ├── action.yml                  # Composite action definition
+├── Taskfile.yml                # Commands CI runs (lint, test, e2e, check)
+├── pyproject.toml              # Dev tooling only
 └── scripts/
     ├── benchmark_baseline.py   # Baseline save/load/list
-    └── benchmark_compare.py    # Comparison engine (compare-json)
+    ├── benchmark_compare.py    # Comparison engine (compare-json)
+    ├── changes.py              # CI change detection and gate
+    └── selftest.sh             # End-to-end pipeline
 ```
 
 ## Action Design
@@ -188,6 +192,9 @@ chore(baseline): update baseline for branch "main" [skip ci]
 ## Development Workflow
 
 ```bash
+# What a PR runs for your changes; run before every push
+uv run task check
+
 # Test scripts locally
 python scripts/benchmark_compare.py compare-json baseline.json results.json --tolerance=20
 python scripts/benchmark_baseline.py save main results.json
@@ -196,6 +203,13 @@ python scripts/benchmark_baseline.py list .benchmarks/baselines/
 # Validate action.yml structure
 cat action.yml
 ```
+
+## CI
+
+One PR workflow, `ci.yml`; see `.spec/tech.md`. Add a job there, never a second PR
+workflow. `scripts/changes.py` holds the rules for what a change may skip: a new
+top-level folder needs a rule and a case in `tests/test_changes.py`. `ci` is the
+one check a ruleset requires.
 
 ## Best Practices
 

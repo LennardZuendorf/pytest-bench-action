@@ -2,7 +2,7 @@
 type: entrypoint
 scope: technical
 children: []
-updated: 2026-07-11
+updated: 2026-12-26
 ---
 
 # pytest-bench-action — Technical Architecture
@@ -23,6 +23,7 @@ pytest-bench-action/
 ├── scripts/
 │   ├── benchmark_baseline.py   # save | load | list commands (stdlib only)
 │   ├── benchmark_compare.py    # compare-json command (stdlib only)
+│   ├── changes.py              # change detection + CI gate (stdlib only)
 │   └── selftest.sh             # local end-to-end harness (mirrors action.yml pipeline)
 ├── bench/
 │   └── test_sample_benchmark.py # deterministic stdlib suite for dogfooding
@@ -31,13 +32,14 @@ pytest-bench-action/
 │   ├── fixtures/               # hand-written + captured real pytest-benchmark output
 │   └── test_*.py               # 49 unit tests incl. real-output validation
 ├── .github/workflows/
-│   ├── ci.yml                  # unit tests + selftest on push/PR
-│   ├── benchmark.yml           # dogfood: uses: ./ against bench/
-│   └── release.yml             # manual: gate tests → tags → draft Release
+│   ├── ci.yml                  # changes → lint/test/e2e/bench → ci
+│   └── release.yml             # manual: gate checks → tags → draft Release
 ├── docs/
 │   ├── example-workflow.yml    # caller reference workflow
 │   └── RELEASING.md            # release runbook
 ├── .spec/                      # Design docs (this directory)
+├── Taskfile.yml                # the commands CI runs
+├── pyproject.toml / uv.lock    # dev tooling only
 ├── CHANGELOG.md                # release notes (source for release.yml)
 ├── README.md                   # User-facing usage guide
 ├── AGENTS.md / CLAUDE.md       # Engineering guidelines (symlinked)
@@ -80,6 +82,28 @@ pytest-bench-action/
 - **Baseline auto-commit:** Only on `push` events AND when `should_update == 'true'`. Message always ends with `[skip ci]`.
 - **Threshold map:** JSON string input mapping test-name substrings to max-seconds. First match wins. Default 1.0s fallback. Evaluated in PR comment step only.
 
+## CI
+
+`ci.yml` runs on PRs (drafts skipped) and on `main`, with the same structure as
+the `indexed` repo. Each job but `bench` is also a Task command.
+
+| Job | Runs |
+|-----|------|
+| `changes` | `scripts/changes.py detect`: which parts the changed files can affect |
+| `lint` | ruff, ty, actionlint |
+| `test` | unit tests, coverage ≥85% |
+| `e2e` | `scripts/selftest.sh` |
+| `bench` | the action on itself (`uses: ./`), PR and manual only |
+| `ci` | `scripts/changes.py gate`: the one check to require |
+
+- **Rules name what may be skipped.** A path without a rule, or a failed
+  comparison, runs everything. A new top-level folder needs a rule and a case in
+  `tests/test_changes.py`.
+- **Baseline commits skip CI.** `bench` may push a `[skip ci]` baseline commit,
+  which would leave a required `ci` check pending forever. The `ci` job therefore
+  reports its own result on that commit, but only if the commit is the branch tip
+  and changes nothing except baselines since the tested commit.
+
 ## Risks & Mitigations
 
 | Risk | Mitigation |
@@ -103,5 +127,5 @@ truth**. Where each concern lives:
 | Action orchestration, step wiring, input/output contract, PR comment rendering | `action.yml` |
 | Baseline save/load/list, JSON format, branch sanitization | `scripts/benchmark_baseline.py` |
 | Comparison algorithm, node check, exit-code contract | `scripts/benchmark_compare.py` |
-| End-to-end dogfood harness | `scripts/selftest.sh`, `bench/`, `.github/workflows/{ci,benchmark}.yml` |
+| End-to-end dogfood harness | `scripts/selftest.sh`, `bench/`, `.github/workflows/ci.yml` |
 | Unit + real-output + action-wiring tests | `tests/` |
