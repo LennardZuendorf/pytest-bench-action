@@ -127,7 +127,9 @@ NODE=$(python -c "import json; print(json.load(open('benchmark-results.json')).g
 python scripts/benchmark_compare.py compare-json \
   <baseline.json> <results.json> --tolerance=<N>
 ```
-- Hardware mismatch → `exit 3`; `enforce-same-node` chooses skip or fail
+- Exit codes: `0` pass, `1` regression, `2` could not compare (unreadable file, bad usage, crash), `3` hardware mismatch
+- Hardware mismatch → `enforce-same-node` chooses skip or fail
+- `2`, and `3` with `enforce-same-node` → the job fails, `regression-detected=false`, the label does not waive it
 - MISSING benchmarks → fail
 - NEW benchmarks → pass
 - `change_pct > tolerance` → fail
@@ -136,7 +138,8 @@ python scripts/benchmark_compare.py compare-json \
 ### 6. Check Update Needed
 - `benchmark_compare.py check-update` compares the target branch's baseline to results with `update-tolerance`
 - A slower or faster mean, a new benchmark or a missing one all count as a change
-- `exit 0` → no update; anything else → update needed (`3` = different hardware)
+- `exit 0` → no update; anything else → update needed (`3` = different hardware, `2` = unreadable baseline)
+- Unusable results → this step and both save steps are skipped, so they are never saved
 
 ### 7. Save Baseline
 - Strip raw `data` arrays from stats (~99% size reduction)
@@ -152,6 +155,7 @@ python scripts/benchmark_compare.py compare-json \
 
 ### 9. Post PR Comment
 - **Only on `pull_request` events**
+- Fork PRs: the same report goes to the job summary, without any comment API call
 - Deduplicates: deletes previous bot comment containing `## 📊 Performance Benchmark Results`
 - Threshold: substring match on test name, first match wins, default 1.0s
 
@@ -180,11 +184,12 @@ python scripts/benchmark_compare.py compare-json \
 | Case | Behaviour |
 |------|-----------|
 | No baseline (first run) | Skip comparison, save baseline, note in PR comment |
-| Different hardware than baseline | Do not compare; skip with a warning, or fail with `enforce-same-node` |
+| Different hardware than baseline | Do not compare; skip with a warning, or fail with `enforce-same-node` (not a regression, label does not waive) |
+| Results or baseline unreadable | Fail with "Could not compare" (not a regression, label does not waive); never save such results |
 | Benchmark removed from suite | Mark MISSING, fail |
 | New benchmark not in baseline | Mark NEW, pass, update baseline |
 | PR merges | Staged baseline commit (already part of the PR) lands on the target branch — no rerun |
-| PR from fork | Skip baseline commit; the `baseline` comment step fails (known gap), `base` uses the job summary |
+| PR from fork | Skip baseline commit; the report goes to the job summary |
 | `[skip ci]` loop | Commit message includes `[skip ci]` |
 
 ## Git Commit Standards

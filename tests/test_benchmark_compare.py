@@ -1,7 +1,7 @@
 """Tests for scripts/benchmark_compare.py (compare-json command)."""
 
 import pytest
-from benchmark_compare import NODE_MISMATCH_EXIT, format_time, machine_key
+from benchmark_compare import ERROR_EXIT, NODE_MISMATCH_EXIT, format_time, machine_key
 from conftest import make_results
 
 SCRIPT = "benchmark_compare.py"
@@ -233,21 +233,21 @@ class TestCheckUpdate:
 
 
 class TestErrorHandling:
-    def test_missing_baseline_file_exits_1(self, run_script, fixtures_dir, tmp_path):
+    def test_missing_baseline_file_exits_2(self, run_script, fixtures_dir, tmp_path):
         result = run_script(
             SCRIPT, "compare-json", str(tmp_path / "nope.json"), str(fixtures_dir / "results.json")
         )
-        assert result.returncode == 1
+        assert result.returncode == ERROR_EXIT == 2
         assert "cannot load baseline file" in result.stderr
 
-    def test_malformed_current_file_exits_1(self, run_script, fixtures_dir, tmp_path):
+    def test_malformed_current_file_exits_2(self, run_script, fixtures_dir, tmp_path):
         bad = tmp_path / "bad.json"
         bad.write_text("{not json")
         result = run_script(SCRIPT, "compare-json", str(fixtures_dir / "baseline.json"), str(bad))
-        assert result.returncode == 1
+        assert result.returncode == ERROR_EXIT == 2
         assert "cannot load current results file" in result.stderr
 
-    def test_invalid_tolerance_exits_1(self, run_script, fixtures_dir):
+    def test_invalid_tolerance_exits_2(self, run_script, fixtures_dir):
         result = run_script(
             SCRIPT,
             "compare-json",
@@ -255,22 +255,42 @@ class TestErrorHandling:
             str(fixtures_dir / "results.json"),
             "--tolerance=lots",
         )
-        assert result.returncode == 1
+        assert result.returncode == ERROR_EXIT == 2
         assert "invalid tolerance" in result.stderr
 
-    def test_no_command_exits_1(self, run_script):
+    def test_no_command_exits_2(self, run_script):
         result = run_script(SCRIPT)
-        assert result.returncode == 1
+        assert result.returncode == ERROR_EXIT == 2
         assert "Usage" in result.stdout
 
-    def test_unknown_command_exits_1(self, run_script):
+    def test_unknown_command_exits_2(self, run_script):
         result = run_script(SCRIPT, "diff")
-        assert result.returncode == 1
+        assert result.returncode == ERROR_EXIT == 2
         assert "Unknown command" in result.stdout
 
-    def test_missing_args_exits_1(self, run_script):
+    def test_missing_args_exits_2(self, run_script):
         result = run_script(SCRIPT, "compare-json", "only-one.json")
-        assert result.returncode == 1
+        assert result.returncode == ERROR_EXIT == 2
+
+    @pytest.mark.parametrize("payload", [{}, [], {"benchmarks": None}])
+    def test_json_that_is_no_benchmark_run_exits_2(
+        self, run_script, fixtures_dir, write_json, payload
+    ):
+        path = write_json("odd.json", payload)
+        result = run_script(SCRIPT, "compare-json", str(fixtures_dir / "baseline.json"), str(path))
+        assert result.returncode == ERROR_EXIT
+        assert "cannot load current results file" in result.stderr
+
+    @pytest.mark.parametrize("command", ["compare-json", "check-update"])
+    def test_crash_does_not_look_like_a_regression(
+        self, run_script, fixtures_dir, write_json, command
+    ):
+        odd = make_results()
+        odd["benchmarks"][0]["stats"]["mean"] = "fast"
+        path = write_json("odd.json", odd)
+        result = run_script(SCRIPT, command, str(path), str(path))
+        assert result.returncode == ERROR_EXIT
+        assert "Traceback" in result.stderr
 
 
 class TestFormatTime:

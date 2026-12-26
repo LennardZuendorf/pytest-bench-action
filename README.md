@@ -173,7 +173,7 @@ jobs:
 | `update-tolerance` | No | `5` | Change in percent, slower or faster, after which the baseline is updated. New and removed benchmarks always update it |
 | `baselines-dir` | No | `.benchmarks/baselines` | Folder in your repository that holds the baselines |
 | `threshold-map` | No | `""` | JSON map from part of a test name to a limit in seconds, for example `{"search": 5.0}`. Shown as pass or fail in the comment; it does not fail the job. Tests without a match use 1 second. `baseline` mode only |
-| `enforce-same-node` | No | `"false"` | `"true"` fails the job when the hardware differs from the baseline's, `"false"` skips that comparison. `baseline` mode only. See [Runner hardware](#runner-hardware) |
+| `enforce-same-node` | No | `"false"` | `"true"` fails the job when the hardware differs from the baseline's, also with the label. `"false"` skips that comparison. `baseline` mode only. See [Runner hardware](#runner-hardware) |
 | `override-label` | No | `benchmark-override` | Label that lets one pull request through despite a regression. See [Accept a known regression](#accept-a-known-regression) |
 | `base-ref` | No | `""` | Branch, tag or full commit SHA to measure against. By default the first parent of the tested commit, which on a pull request is its base. `base` mode only |
 | `min-rounds` | No | `3` | Fewest rounds a benchmark needs for a valid result. `base` mode only |
@@ -183,7 +183,7 @@ jobs:
 
 | Output | Description |
 | --- | --- |
-| `regression-detected` | `"true"` if a benchmark exceeded the tolerance or is missing |
+| `regression-detected` | `"true"` if a benchmark exceeded the tolerance or is missing. A comparison that could not be made is not a regression: the job fails, but this stays `"false"` |
 | `regression-overridden` | `"true"` if a regression was waived by the label |
 | `comparison-skipped` | `"true"` if a comparison was skipped because the hardware differs |
 | `baseline-updated` | `"true"` if the run produced a new baseline for the pull request branch. In `base` mode, only if it was pushed |
@@ -205,7 +205,8 @@ This describes the default `baseline` mode. [Compare modes](#compare-modes) desc
    reaches the target branch when the pull request is merged.
 5. Post the comment, replacing the previous one, and upload the results as an artifact that is
    kept for 30 days.
-6. Fail the job if there was a regression. This comes last, so you always get the report.
+6. Fail the job if there was a regression, or if results or a baseline could not be read or compared.
+   This comes last, so you always get the report. Unreadable results are never saved.
 
 The action never pushes to the target branch, so it works with rules that require pull requests.
 A `push` trigger is not needed.
@@ -219,14 +220,17 @@ host name for every job, but two runs on the same CPU model still compare.
 GitHub's hosted runners use several CPU models, so some runs skip the comparison with a warning.
 Shared machines also add noise, which `cross-branch-tolerance` has to absorb. For the most
 reliable numbers, use a self-hosted runner and set `enforce-same-node: "true"`, so that a
-different machine fails the job. On hosted runners, [`compare: base`](#compare-modes) avoids the
+different machine fails the job. That is not reported as a regression, and the label does not waive
+it. If you change the machine on purpose, set the input to `"false"` in the pull request that brings
+the new baseline. On hosted runners, [`compare: base`](#compare-modes) avoids the
 problem by measuring both sides on one machine.
 
 ### Accept a known regression
 
 To merge a pull request that is slower on purpose, add the `benchmark-override` label to it. The
 comment and the outputs still report the regression, but the job passes. Remove the label to
-enforce the check again.
+enforce the check again. In `baseline` mode the label waives regressions only, not a comparison that could
+not be made.
 
 By default, GitHub does not start a `pull_request` workflow when a label changes. The label counts from your
 next push. To have a label change start a run by itself, add it to the trigger:
@@ -247,6 +251,9 @@ This does not help when the last commit on the branch is the action's own baseli
 | "No baseline found" | Expected on the first pull request. Merge it, and later ones are compared |
 | "Comparison skipped" | The run used a different CPU than the baseline. See [Runner hardware](#runner-hardware) |
 | "Performance regression detected" | A benchmark exceeded `cross-branch-tolerance` or is missing. The comment has the full table. If it is intended, [use the label](#accept-a-known-regression) instead of raising the tolerance for everyone |
+| "Different hardware" | The run used a different CPU than the baseline, and `enforce-same-node` is `"true"`. This is not a regression. See [Runner hardware](#runner-hardware) |
+| "Could not compare" | `baseline` mode could not read or compare the results or a baseline, or an input such as `cross-branch-tolerance` is not a number. This is not a regression, and the label does not waive it. The log and the comment show the message. Check that your run command writes `benchmark-results-file`. If the baseline is damaged, repair or delete its file on the target branch. If that branch only accepts pull requests, delete the file in one that also sets `compare: base`, which does not read it, and switch back afterwards |
+| "The benchmark comment could not be posted" | Expected on a fork pull request. The report is in the job summary |
 | "invalid" | `base` mode could not compare the two sides. The report names the cause. See [Compare modes](#compare-modes) |
 | Python version not available | Set `python-version` to one that your runner image has |
 | Baseline commits start other CI systems | The commit message ends with `[skip ci]`. If your CI ignores that, exclude commits that start with `chore(benchmark):` |
@@ -257,7 +264,7 @@ This does not help when the last commit on the branch is the action's own baseli
   Update it from a branch in your own repository.
 - **Any base branch works.** The comparison uses the branch that the pull request targets, and each
   target branch has its own baseline file.
-- **In `base` mode a fork pull request gets its report in the job summary**, because GitHub gives it a
+- **A fork pull request gets its report in the job summary**, because GitHub gives it a
   read-only token that cannot post a comment.
 - **Baselines hold the latest results only.** There is no history or trend over time.
 - **Tested on `ubuntu-latest`.** macOS and Windows runners are untested.
