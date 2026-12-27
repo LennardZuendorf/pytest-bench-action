@@ -6,7 +6,7 @@
 
 [![release](https://img.shields.io/github/v/release/LennardZuendorf/pytest-bench-action?sort=semver&label=release&labelColor=2A2A30&color=FFC53D)](https://github.com/LennardZuendorf/pytest-bench-action/releases/latest)
 [![ci](https://img.shields.io/github/actions/workflow/status/LennardZuendorf/pytest-bench-action/ci.yml?branch=main&label=ci&labelColor=2A2A30)](https://github.com/LennardZuendorf/pytest-bench-action/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-5C5C66?labelColor=2A2A30)](LICENSE)
+[![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-5C5C66?labelColor=2A2A30)](LICENSE)
 
 [Usage](#usage) · [Compare modes](#compare-modes) · [Inputs](#inputs) · [Outputs](#outputs) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
 
@@ -289,5 +289,5 @@ Pull requests also run the action on this repository's own benchmarks. Conventio
 
 ## License
 
-[MIT](LICENSE). This is an independent project. It is not affiliated with or endorsed by the
+[Apache-2.0](LICENSE). This is an independent project. It is not affiliated with or endorsed by the
 Python Software Foundation or the pytest and pytest-benchmark maintainers.
