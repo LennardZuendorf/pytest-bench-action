@@ -3,6 +3,8 @@
 # scripts/ stay stdlib-only at runtime — ruff and ty are dev tooling only.
 target-version = "py311"
 line-length = 100
+# Prose, not code: ruff would also format the Python blocks in Markdown.
+extend-exclude = ["*.md"]
 
 [lint]
 # Correctness (E/F) + import sorting (I) + pyupgrade (UP) + bugbear (B) +

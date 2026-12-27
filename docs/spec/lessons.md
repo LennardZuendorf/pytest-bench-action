@@ -80,8 +80,8 @@ Rules learned from failures. Add one entry per lesson.
 **Date:** 2026-07-11
 
 ### One exit code for two reasons hides the difference
-**Pattern:** Different hardware and a real slowdown both ended with 1, so the job failed for the wrong reason.
-**Rule:** Give each reason the shell must tell apart its own exit code. Do not search messages.
+**Pattern:** Different hardware and a real slowdown both ended with 1, so the job failed for the wrong reason. Unreadable files and Python crashes also ended with 1 and were reported as a slowdown.
+**Rule:** Give each reason the shell must tell apart its own exit code. Keep 1 away from crashes: catch them and exit with another code. Do not search messages.
 **Tags:** exit-codes, scripts
 **Date:** 2026-07-11
 

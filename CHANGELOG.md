@@ -3,6 +3,18 @@
 All notable changes to pytest-bench-action are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- In `compare: baseline`, a comparison that could not be made is no longer reported as a regression. The job still fails, with its own message in the log and the comment, but `regression-detected` stays `false` and the override label does not waive it. This covers unreadable results or baselines, and different hardware with `enforce-same-node: true`
+- `benchmark_compare.py` exits with 2 instead of 1 when it cannot compare: unreadable file, bad usage or a crash
+
+### Fixed
+
+- In `compare: baseline`, a pull request from a fork no longer fails at the comment step. Its report is in the job summary, as in `compare: base`
+- In `compare: baseline`, unreadable results are reported in the comment instead of stopping the job before it, and results without a list of benchmarks are no longer saved as a baseline
+
 ## [1.1.0] — 2026-12-26
 
 ### Added

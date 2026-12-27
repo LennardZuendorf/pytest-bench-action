@@ -11,11 +11,13 @@
 #   protected to require PR-only changes.
 # - contents:write is needed to push that staged baseline commit onto the PR
 #   branch (same-repo PRs only — forks are skipped automatically);
-#   pull-requests:write is needed to post the PR comment.
+#   pull-requests:write is needed to post the PR comment. Fork PRs get the
+#   report in the job summary instead.
 # - Comparability is judged on the CPU fingerprint (machine_info.cpu), not the
 #   runner hostname, so hosted runners compare cleanly on the same CPU model.
 #   enforce-same-node: "false" (default) skips with a warning on a genuine
-#   hardware mismatch; "true" fails on one (use on a stable/self-hosted runner).
+#   hardware mismatch; "true" fails on one (use on a stable/self-hosted runner),
+#   also with the override label.
 # - To merge a PR with an intentional regression, add the "benchmark-override"
 #   label to it (configurable via override-label): the regression is still
 #   reported in the PR comment but does not fail the job.
