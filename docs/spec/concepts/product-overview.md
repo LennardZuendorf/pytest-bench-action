@@ -1,6 +1,6 @@
 ---
 type: concept
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Product overview
@@ -17,6 +17,6 @@ pytest and GitHub Actions, and do not want to run benchmark infrastructure.
 request and fails the job on a slowdown. Results are kept in the project's repository.
 
 **First user.** The action is built for `indexed`. That project dropped it because stored results were too noisy on hosted
-runners, and returns to it with `compare: base`. See [milestones](milestones.md).
+runners, and uses it again since v1.1.0, with `compare: base`. See [milestones](milestones.md).
 
 See [principles](principles.md) and [requirements](requirements.md).
