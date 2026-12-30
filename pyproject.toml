@@ -12,7 +12,7 @@ dev = [
     "pytest-cov>=7.1.0",
     # Keep in step with .pre-commit-config.yaml.
     "ruff==0.17.8",
-    "ty==0.0.58",
+    "ty==1.5.0",
 ]
 
 [tool.uv]
